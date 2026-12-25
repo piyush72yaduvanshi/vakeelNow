@@ -5,10 +5,10 @@ Target: 100,000 concurrent active sessions, not a benchmark claim. Use synthetic
 |---|---|---|
 | Local demo regression | 22 tests, plus source syntax checks | PASS |
 | Real PostgreSQL integration | PG 16.16 test with local signed JWT and real database, restricted role, RLS, idempotency, concurrent state transitions | PASS (single local instance) |
-| Container runtime | Compose healthcheck, nonroot, persistence smoke in CI | CI pending |
-| Android offline preview | Flutter offline adapter, test, debug APK CI | CI pending |
-| iOS simulator | macOS runner unsigned simulator compile | CI pending; physical iPhone distribution requires signing |
-| Responsive browser workflow | Desktop/mobile Playwright tests passed locally (2/2) | PASS locally; CI pending |
+| Container runtime | Compose build, healthy startup, nonroot, persistence after restart | PASS in CI run 51765509458; separate staging-image extension pending CI |
+| Android offline preview | Flutter analyze/test and debug APK artifact from run 51765509458 | PASS (debug build; physical-device installation not tested) |
+| iOS simulator | macOS runner unsigned simulator compile | Retried after cancellation; physical iPhone distribution requires signing |
+| Responsive browser workflow | Desktop/mobile Playwright tests passed locally (2/2) | PASS locally and in CI run 51765509458 |
 | Production signup/auth provider integration | Local signed JWT validation only, no actual external identity provider | Pending |
 | Scale 100k concurrent + realistic RPS | Local synthetic read smoke: 100 concurrent clients, 800 total reads, 0 errors; no distributed test evidence | Blocked on approved production-like staging infrastructure |
 | Legal/privacy | Draft notice and research in docs/legal/ | Human clearance pending |
@@ -26,3 +26,8 @@ Fastify + PostgreSQL 16.16, loopback single host, one synthetic account and one 
 |100|500|0|972|156|198|
 
 This is a short correctness/performance smoke, not a soak, multi-office dataset, network or 100k concurrency test. Reproduce using RUN_LOCAL_CAPACITY_SMOKE=true in the isolated PG integration suite. Local tests total: 22 original source/HTTP/Worker/domain/mock + 1 real PostgreSQL integration + 2 actual Chromium browser workflows = 25 passed.
+
+## CI evidence
+[Verification run 51765509458](https://github.com/piyush72yaduvanshi/vakeelNow/actions/runs/51765509458) for commit `00cbcc0`: Docker, regression, PostgreSQL, desktop/mobile browser, and Android APK jobs passed. iOS simulator job retried; check the live workflow before claiming success. APK artifact is a debug, fictional-data offline preview, not a signed store release.
+
+The desktop and mobile navigation adjustments and staging readiness checks were retested locally: 25/25 tests passed. A short 100-client loopback run produced 500 reads at about 801 RPS, p95 190ms, p99 257ms, no errors. Combined three stages: 800 reads, no errors. These observations are not a production-scale benchmark.

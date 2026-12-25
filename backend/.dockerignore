@@ -1,0 +1,7 @@
+node_modules/
+.env
+.env.*
+tests/
+load/
+README.md
+migrations/

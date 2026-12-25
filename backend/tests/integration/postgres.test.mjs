@@ -39,6 +39,7 @@ test('real PostgreSQL migration, limited role, JWT, RLS, retries, lifecycle and 
  const tokens={};for(const s of Object.keys(ids))tokens[s]=await token(s);
  const request=(method,url,role='client',body,headers={})=>app.inject({method,url,headers:{authorization:'Bearer '+tokens[role],'x-office-id':role==='other'?other:office,...headers},...(body===undefined?{}:{payload:body})});
  assert.equal((await app.inject({method:'GET',url:'/health/ready'})).statusCode,200);
+ const privilegedPool=new pg.Pool({connectionString:url});const privilegedApp=createStagingApp({pool:privilegedPool,authenticate,logLevel:'silent'});try{assert.equal((await privilegedApp.inject({method:'GET',url:'/health/ready'})).statusCode,503)}finally{await privilegedApp.close()}
  assert.equal((await app.inject({method:'GET',url:'/v1/requests'})).statusCode,401);
  assert.equal((await request('GET','/v1/requests','client',undefined,{authorization:'Bearer '+await token('client','wrong')})).statusCode,401);
  assert.equal((await request('GET','/v1/requests','other',undefined,{'x-office-id':office})).statusCode,403);

@@ -11,7 +11,17 @@ app.addHook('onSend',async(_,reply,payload)=>{
   return payload;
 });
 app.get('/health/live',async()=>({status:'ok',mode:'synthetic-staging'}));
-app.get('/health/ready',async(_,reply)=>{try{await pool.query('SELECT 1');return {status:'ready'}}catch{return reply.code(503).send({status:'not_ready'})}});
+app.get('/health/ready',async(_,reply)=>{
+  try{
+    const {rows}=await pool.query(`SELECT NOT r.rolsuper AND NOT r.rolbypassrls
+      AND to_regclass('public.assistance_requests') IS NOT NULL
+      AND to_regclass('public.outbox') IS NOT NULL
+      AND coalesce(has_function_privilege(current_user,to_regprocedure('public.resolve_request_actor(text,text,uuid)'),'EXECUTE'),false)
+      AS ready FROM pg_catalog.pg_roles r WHERE r.rolname=current_user`);
+    if(rows[0]?.ready===true)return {status:'ready'};
+  }catch{/* Keep operational details private. */}
+  return reply.code(503).send({status:'not_ready'});
+});
 registerRequestRoutes(app,repo,authenticate);
 app.setErrorHandler((err,req,reply)=>{
   if(err instanceof ApiError)return reply.code(err.status).send({error:{code:err.code,message:err.message,requestId:req.id}});

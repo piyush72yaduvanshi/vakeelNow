@@ -36,3 +36,5 @@ Authorization: Bearer OIDC token; X-Office-Id: UUID; Idempotency-Key required fo
 
 Create expects service (court_day, consultation, document_review), court, hearingDate (YYYY-MM-DD), summary, consent:true and syntheticOnly:true.
 No payment, public advocate matching, binding legal engagement, real documents, messaging, or notifications are enabled in this foundation. Client/web cutover to /v1 is pending; existing demo uses its own /api paths. The outbox records events but no consumer is deployed yet.
+
+Build the synthetic staging API image separately using `docker build -t vakeelnow-staging backend` from the repository root. Supply the staging-only environment securely at runtime; never bake credentials into the image. Readiness checks the required schema and restricted DB role, not only TCP connectivity. CI verifies container boot against disposable PostgreSQL.
