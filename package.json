@@ -1,0 +1,17 @@
+{
+  "name": "vakeelnow-demo",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Private legal-office collaboration MVP. Synthetic demo data only.",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "start": "node server/index.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "check": "node --check server/index.mjs && node --check web/app.js && node --check web/sw.js",
+    "test:all": "npm test && npm --prefix live-demo run build && npm --prefix live-demo test",
+    "check:all": "npm run check && npm --prefix live-demo run check"
+  }
+}

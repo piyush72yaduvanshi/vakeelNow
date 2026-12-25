@@ -1,0 +1,19 @@
+
+> vakeelnow-demo@0.1.0 test
+> node --test tests/*.test.mjs
+
+✔ authentication, health, login failure and revocation (418.717409ms)
+✔ end-to-end client, advocate, document, message, scope and completion (335.779835ms)
+✔ RBAC, cross-office isolation, role and transition failure (404.661168ms)
+✔ consent, validation, CSRF-like origin protection, synthetic-document enforcement (259.959724ms)
+✔ verification workflow and support resolution (360.438798ms)
+✔ web shell, CSS, JS and PWA assets served (205.048396ms)
+✔ SQLite data survives server restart (466.233699ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2572.461821

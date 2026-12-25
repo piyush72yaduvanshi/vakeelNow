@@ -1,0 +1,15 @@
+data/
+node_modules/
+.env
+mobile/.dart_tool/
+mobile/build/
+
+# Build outputs and sensitive local configuration
+dist/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+.env.*
+!.env.example
+*.apk
+*.ipa

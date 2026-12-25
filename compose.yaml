@@ -1,0 +1,10 @@
+services:
+  vakeelnow:
+    build: .
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - demo_data:/app/data
+    restart: "no"
+volumes:
+  demo_data:
