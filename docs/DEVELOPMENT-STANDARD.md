@@ -16,6 +16,9 @@ backend/
         support/             Support routes
         admin/               Operations and verification routes
       tenant/requests/       Staging routes, domain rules, repository
+      tenant/tasks/          Assigned-counsel task workflow
+      tenant/assistant/      Approved role-filtered guidance
+      demo/workspace/        Local SQLite task and assistant routes
     utils/                   Validation and HTTP primitives
     validators/              Staging JSON schemas
     demo.mjs                 Local SQLite bootstrap

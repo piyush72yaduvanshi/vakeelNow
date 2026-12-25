@@ -8,6 +8,7 @@ import { securityHeaders,enforceOrigin } from './middleware/demo-security.mjs';
 import { authRoutes } from './module/demo/auth/auth.routes.mjs';
 import { requestsRoutes } from './module/demo/requests/requests.routes.mjs';
 import { supportRoutes } from './module/demo/support/support.routes.mjs';
+import { workspaceRoutes } from './module/demo/workspace/workspace.routes.mjs';
 import { adminRoutes } from './module/demo/admin/admin.routes.mjs';
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'../..');
@@ -40,7 +41,7 @@ export function createApp({dbPath=process.env.DB_PATH||join(root,'data','vakeeln
  const ctx={req,res,p,m,db,one,all,run,throttle,publicUser,userByID,getToken,json,role,advocate,audit,event,visible,detail};
  if(m==='POST'&&p==='/api/auth/login'){await authRoutes(ctx);return}
  ctx.u=auth(req);throttle('user:'+ctx.u.id,400,60000);
- for(const route of [authRoutes,requestsRoutes,supportRoutes,adminRoutes])if(await route(ctx))return;
+ for(const route of [authRoutes,requestsRoutes,supportRoutes,adminRoutes,workspaceRoutes])if(await route(ctx))return;
  fail(404,'Endpoint not found.');
  }catch(e){if(!(e instanceof HttpError))console.error(e);if(!res.headersSent)json(res,e.status||500,{error:e.status?e.message:'Unexpected server error.'});else res.end()}
  });

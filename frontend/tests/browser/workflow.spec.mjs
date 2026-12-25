@@ -20,3 +20,34 @@ test('demo sign in, review/edit/consent, responsive layout',async({page})=>{
  expect(overflow).toBe(false);
  expect(errors).toEqual([]);
 });
+
+test('assigned counsel workboard, transitions and grounded guidance',async({page,request})=>{
+ const signin=async email=>(await (await request.post('/api/auth/login',{data:{email,password:'DemoOnly@123'}})).json()).token;
+ const client=await signin('client@vakeelnow.demo'),advocate=await signin('advocate@vakeelnow.demo');
+ const matter=(await (await request.post('/api/requests',{headers:{Authorization:'Bearer '+client},data:{service:'Court-day assistance',court:'Fictional court',hearing_date:'2027-01-12',summary:'Synthetic workboard browser test.',consent:true}})).json()).request.id;
+ const proposed=await request.post('/api/requests/'+matter+'/transition',{headers:{Authorization:'Bearer '+advocate},data:{status:'proposed',scope:'Review fictional checklist.',reviewed:true}});expect(proposed.status()).toBe(200);
+ await page.goto('/');
+ await page.locator('[data-action="quick-login"][data-email="advocate@vakeelnow.demo"]').click();
+ await page.locator('[data-page="workboard"]:visible').first().click();
+ await expect(page.getByRole('heading',{name:'Matter workboard'})).toBeVisible();
+ const title='Fictional task '+matter;
+ await page.locator('input[name="title"]').fill(title);
+ await page.locator('select[name="matterId"]').selectOption(matter);
+ await page.locator('input[name="synthetic"]').check();
+ await page.getByRole('button',{name:'Create task',exact:true}).click();
+ const card=page.locator('.task-card').filter({hasText:title});
+ await expect(card).toBeVisible();
+ await card.getByRole('button',{name:'In progress'}).click();
+ await expect(card.getByRole('button',{name:'Review'})).toBeVisible();
+ await card.getByRole('button',{name:'Review'}).click();
+ await expect(card.getByRole('button',{name:'Done'})).toBeVisible();
+ await card.getByRole('button',{name:'Done'}).click();
+ await expect(card.getByRole('button',{name:'Review'})).toBeVisible();
+ await page.locator('[data-page="assistant"]:visible').first().click();
+ await page.locator('textarea[name="question"]').fill('How do I move a task on the board?');
+ await page.locator('input[name="synthetic"]').check();
+ await page.getByRole('button',{name:'Ask assistant'}).click();
+ await expect(page.locator('.assistant-answer')).toContainText('Counsel task board');
+ await expect(page.locator('.assistant-answer')).toContainText('assigned to you');
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth+1)).toBe(false);
+});

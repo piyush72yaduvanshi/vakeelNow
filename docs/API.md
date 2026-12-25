@@ -48,3 +48,10 @@ Notes: admin request overview returns metadata only, not the matter content. The
 ## DB entities
 offices, users, sessions, requests, events, messages, documents, tickets, audit.
 See backend/src/config/demo-db.mjs for actual schema and foreign keys.
+
+## Counsel task board and workspace assistant (synthetic-only)
+Staging uses /v1; local SQLite uses /api with the same route names. See WORKSPACE-ASSISTANT.md for role boundaries.
+- GET /tasks: verified assigned counsel; returns bounded tasks. Local demo also returns the assigned matter selector.
+- POST /tasks: `{"id":"client-generated-uuid","matterId":"assigned-matter-id","title":"Fictional checklist","priority":"normal","dueDate":null,"syntheticOnly":true}`. In staging, matter ID is a UUID; local uses VN references. Same UUID + same payload replays; conflicting payload returns 409.
+- POST /tasks/:id/transitions: `{"status":"in_progress","version":1}`. Valid states: todo, in_progress, review, done. Stale or invalid transition returns 409. Audit is transactional.
+- POST /assistant/query: `{"question":"How do I move a task?","syntheticOnly":true}`. Role-scoped approved source answer, source IDs/versions, abstained flag. No LLM or external documents.

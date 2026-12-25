@@ -17,6 +17,8 @@ export function openDB(path){
  CREATE TABLE IF NOT EXISTS documents(id TEXT PRIMARY KEY,request_id TEXT NOT NULL REFERENCES requests(id),actor_id TEXT NOT NULL REFERENCES users(id),name TEXT NOT NULL,content TEXT NOT NULL,size INTEGER NOT NULL,created_at TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS tickets(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),request_id TEXT REFERENCES requests(id),category TEXT NOT NULL,body TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','resolved')),response TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY AUTOINCREMENT,actor_id TEXT NOT NULL REFERENCES users(id),action TEXT NOT NULL,target_id TEXT NOT NULL,created_at TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS demo_tasks(id TEXT PRIMARY KEY,matter_id TEXT NOT NULL REFERENCES requests(id),owner_id TEXT NOT NULL REFERENCES users(id),title TEXT NOT NULL,priority TEXT NOT NULL,due_date TEXT,status TEXT NOT NULL DEFAULT 'todo',version INTEGER NOT NULL DEFAULT 1,updated_at TEXT NOT NULL);
+ CREATE INDEX IF NOT EXISTS demo_tasks_owner ON demo_tasks(owner_id,updated_at DESC);
  CREATE INDEX IF NOT EXISTS requests_client ON requests(client_id,updated_at);
  CREATE INDEX IF NOT EXISTS requests_office ON requests(office_id,updated_at);
  CREATE INDEX IF NOT EXISTS events_request ON events(request_id,id);
