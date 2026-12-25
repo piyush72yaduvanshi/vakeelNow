@@ -15,4 +15,5 @@ trap restore EXIT
 flutter create --platforms=android,ios --project-name=vakeelnow_demo --org=com.vakeelnow.demo .
 restore
 trap - EXIT
+python3 scripts/configure_native.py
 flutter pub get

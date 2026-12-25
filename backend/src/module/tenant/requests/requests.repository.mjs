@@ -12,11 +12,7 @@ export class RequestRepository {
       await db.query('BEGIN');
       await db.query("SET LOCAL statement_timeout = '5s'");
       await db.query("SET LOCAL lock_timeout = '2s'");
-      const access=await db.query(`SELECT m.user_id,m.role,m.advocate_verified
-        FROM app_users u JOIN memberships m ON m.user_id=u.id
-        JOIN offices o ON o.id=m.office_id
-        WHERE u.issuer=$1 AND u.subject=$2 AND m.office_id=$3
-        AND u.enabled AND m.active AND o.enabled FOR SHARE OF m,u,o`, [identity.issuer,identity.subject,officeId]);
+      const access=await db.query(`SELECT user_id,role,advocate_verified FROM public.resolve_request_actor($1,$2,$3)`, [identity.issuer,identity.subject,officeId]);
       requireCondition(access.rowCount===1,403,'OFFICE_ACCESS_DENIED','Office access denied.');
       const a=access.rows[0];
       const actor={userId:a.user_id,role:a.role,officeId,verified:a.advocate_verified};

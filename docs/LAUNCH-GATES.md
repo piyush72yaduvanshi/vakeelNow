@@ -1,0 +1,28 @@
+# Launch readiness tracker
+Target: 100,000 concurrent active sessions, not a benchmark claim. Use synthetic-only environments until explicit owner and qualified legal/security sign-off.
+
+| Release gate | Current evidence | Status |
+|---|---|---|
+| Local demo regression | 22 tests, plus source syntax checks | PASS |
+| Real PostgreSQL integration | PG 16.16 test with local signed JWT and real database, restricted role, RLS, idempotency, concurrent state transitions | PASS (single local instance) |
+| Container runtime | Compose healthcheck, nonroot, persistence smoke in CI | CI pending |
+| Android offline preview | Flutter offline adapter, test, debug APK CI | CI pending |
+| iOS simulator | macOS runner unsigned simulator compile | CI pending; physical iPhone distribution requires signing |
+| Responsive browser workflow | Desktop/mobile Playwright tests passed locally (2/2) | PASS locally; CI pending |
+| Production signup/auth provider integration | Local signed JWT validation only, no actual external identity provider | Pending |
+| Scale 100k concurrent + realistic RPS | Local synthetic read smoke: 100 concurrent clients, 800 total reads, 0 errors; no distributed test evidence | Blocked on approved production-like staging infrastructure |
+| Legal/privacy | Draft notice and research in docs/legal/ | Human clearance pending |
+| Secure real data and store release | Sensitive data controls, legal signoff, store compliance, third-party security review | Blocked |
+
+Next: inspect CI jobs and correct failures; acquire signed artifacts only for testing. Validate real provider integration, multi-tenant realistic load and distributed rate limiting; complete event delivery workers, client cutover, log retention/incident drills and backups. Review OWASP ASVS 5.0 (https://asvs.owasp.org/) and Grafana distributed load testing (https://grafana.com/docs/k6/latest/testing-guides/running-distributed-tests/) for verification. No public production load testing or legal claim.
+
+## Local capacity smoke evidence (25 Dec 2026)
+Fastify + PostgreSQL 16.16, loopback single host, one synthetic account and one request, pool max 8, five sequential reads per concurrent client. Timing is not representative of production traffic.
+
+| Concurrent HTTP clients | Requests | Errors | Approx. RPS | p95 ms | p99 ms |
+|---:|---:|---:|---:|---:|---:|
+|10|50|0|319|82|83|
+|50|250|0|670|126|147|
+|100|500|0|972|156|198|
+
+This is a short correctness/performance smoke, not a soak, multi-office dataset, network or 100k concurrency test. Reproduce using RUN_LOCAL_CAPACITY_SMOKE=true in the isolated PG integration suite. Local tests total: 22 original source/HTTP/Worker/domain/mock + 1 real PostgreSQL integration + 2 actual Chromium browser workflows = 25 passed.

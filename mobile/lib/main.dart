@@ -1,9 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 
 part 'config/theme.dart';
 part 'api/demo_api.dart';
+part 'api/offline_demo.dart';
 part 'pages/auth/login.dart';
 part 'components/ui.dart';
 part 'pages/tenant/workspace.dart';

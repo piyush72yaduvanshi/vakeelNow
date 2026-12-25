@@ -14,4 +14,5 @@ try {
     Copy-Item "$($temp.FullName)/pubspec.yaml" "pubspec.yaml" -Force
     Remove-Item -Recurse -Force $temp.FullName
 }
+python scripts/configure_native.py
 flutter pub get

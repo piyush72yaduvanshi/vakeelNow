@@ -15,7 +15,7 @@ class _LoginViewState extends State<LoginView> {
     try{
       final data=await widget.api.call('/auth/login',method:'POST',body:{'email':account??email.text.trim(),'password':account==null?password.text:'DemoOnly@123'});
       widget.api.token=data['token'] as String;
-      widget.onLogin(Map<String,dynamic>.from(data['user'] as Map));
+      if(mounted)widget.onLogin(Map<String,dynamic>.from(data['user'] as Map));
     }catch(e){if(mounted)setState(()=>error=cleanError(e));}
     finally{if(mounted)setState(()=>busy=false);}
   }
@@ -31,6 +31,6 @@ class _LoginViewState extends State<LoginView> {
     OutlinedButton(onPressed:busy?null:()=>signIn('client@vakeelnow.demo'),child:const Text('Try customer app')),
     OutlinedButton(onPressed:busy?null:()=>signIn('advocate@vakeelnow.demo'),child:const Text('Try advocate app')),
     if(error.isNotEmpty)Text(error,style:const TextStyle(color:Colors.red)),
-    const SizedBox(height:12),Text('Backend: $apiBase',style:const TextStyle(fontSize:12,color:Colors.black54)),const Text('Admin console is on the web. No live legal engagement or payments.')
+    const SizedBox(height:12),Text(offlineMode?'Offline preview · changes reset when the app restarts':'Connected synthetic demo',style:const TextStyle(fontSize:12,color:Colors.black54)),const Text('Admin console is on the web. No live legal engagement or payments.')
   ]))));
 }

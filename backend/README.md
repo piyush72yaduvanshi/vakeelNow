@@ -20,9 +20,9 @@ This is the new Fastify/PostgreSQL implementation, separate from the tested SQLi
 ## Local staging setup (requires external dependencies)
 Run the commands in this directory (backend/).
 
-1. Use a dedicated staging PostgreSQL instance and separate migration/application roles; apply migrations/0001_core.sql with the migration role. Grant the non-owner application role only required table operations; do not grant superuser or BYPASSRLS. Configure TLS and ensure privileges are reviewed before staging.
+1. Use a dedicated staging PostgreSQL instance and separate migration/application roles; apply migrations/0001_core.sql and migrations/0002_membership_boundary.sql in order with the migration role. Grant the non-owner application role only required table operations; do not grant superuser or BYPASSRLS. Configure TLS and ensure privileges are reviewed before staging.
 2. Provision fictional office, OIDC identity and membership records through a controlled admin process. No public registration or actual legal records are included.
-3. Install dependencies (Node 24+): npm install. Commit a reviewed lockfile before release. Installation and a real PostgreSQL/OIDC integration run have not been performed in the authoring environment.
+3. Install dependencies (Node 24+): npm ci. Lockfile is committed. Real PostgreSQL 16.16 and signed-local-JWT integration passed; an external OIDC provider remains unverified. See tests/integration/postgres.test.mjs for disposable role grants.
 4. Copy .env.example into a private local .env, fill valid staging values, and run node --env-file=.env src/server.mjs.
 5. npm run check and npm test validate source syntax and pure domain rules and mocked repository transactions only.
 

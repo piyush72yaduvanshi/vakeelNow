@@ -1,0 +1,22 @@
+import {test,expect} from '@playwright/test';
+test('demo sign in, review/edit/consent, responsive layout',async({page})=>{
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto('/');
+ await expect(page.locator('body')).toContainText('VakeelNow');
+ await page.locator('[data-action="quick-login"][data-email="client@vakeelnow.demo"]').click();
+ await expect(page.locator('h1')).toContainText('Welcome');
+ await page.locator('[data-action="nav"][data-page="new"]:visible').first().click();
+ await page.locator('textarea[name="summary"]').fill('Fictional browser workflow context.');
+ await page.getByRole('button',{name:'Review request'}).click();
+ await expect(page.getByRole('heading',{name:'Review your request'})).toBeVisible();
+ await page.getByRole('button',{name:'Edit details'}).click();
+ await expect(page.locator('textarea[name="summary"]')).toHaveValue('Fictional browser workflow context.');
+ await page.getByRole('button',{name:'Review request'}).click();
+ await page.locator('input[name="consent"]').check();
+ await page.getByRole('button',{name:'Confirm and submit'}).click();
+ await expect(page.locator('main')).toContainText('Fictional browser workflow context.');
+ await expect(page.locator('main')).toContainText('Submitted');
+ const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth+1);
+ expect(overflow).toBe(false);
+ expect(errors).toEqual([]);
+});

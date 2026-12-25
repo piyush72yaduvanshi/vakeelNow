@@ -43,13 +43,13 @@ The website is responsive and includes a PWA manifest and service worker. Browse
 
 ## Native mobile client (Flutter source)
 
-The `mobile/` directory contains a Flutter/Dart Android/iOS application consuming the same REST backend, with customer and advocate flows. Flutter SDK and native toolchains are not available in the build workspace, so the source was not compiled or tested on a device. Native platform folders are generated with the SDK:
+The `mobile/` directory contains a Flutter/Dart Android/iOS application with customer and advocate flows. By default it uses an offline, in-memory fictional preview; use explicit API_BASE for the local synthetic REST backend. Offline role changes are simulated, not security boundaries. Flutter SDK and native toolchains are not available in the build workspace, so the source was not compiled or tested on a device. Native platform folders are generated with the SDK:
 
 - Install Flutter SDK and Android Studio/Android SDK; for iOS use macOS with Xcode.
 - Linux/macOS: `cd mobile && ./prepare-platforms.sh`
 - Windows PowerShell: `cd mobile; ./prepare-platforms.ps1`
 - Run `flutter analyze` and `flutter test` (a widget smoke test is included), and fix any SDK-specific issues. Run an emulator/simulator, and use `flutter run`.
-- Backend must be running. Android Studio emulator uses `http://10.0.2.2:3000`, iOS simulator uses `http://127.0.0.1:3000`. Override with `flutter run --dart-define=API_BASE=http://10.0.2.2:3000`.
+- For connected demo mode only, backend must be running. Android Studio emulator uses `http://10.0.2.2:3000`, iOS simulator uses `http://127.0.0.1:3000`. Run with no API_BASE for offline preview; override with `flutter run --dart-define=API_BASE=http://10.0.2.2:3000`.
 - For local HTTP, Android debug-only manifest needs INTERNET permission and a debug-only cleartext allowance if required by your SDK. iOS simulator may require a development-only local-network/ATS exception. Do not broadly disable transport security for release builds. Use HTTPS for an actual deployed client.
 - The native app stores the demo bearer token only in memory. The web console is the primary admin UI.
 
@@ -59,7 +59,7 @@ The `mobile/` directory contains a Flutter/Dart Android/iOS application consumin
 docker compose up --build
 ```
 
-Docker is not installed in the build workspace, so the container configuration is supplied but untested. The compose mapping is loopback-only. Never publish seeded demo accounts or local HTTP to the internet.
+Docker is not installed in the build workspace; GitHub verification includes Compose runtime health, nonroot identity and persistence tests. Check CI status before asserting runtime verification. The compose mapping is loopback-only. Never publish seeded demo accounts or local HTTP to the internet.
 
 ## Tests
 
@@ -123,3 +123,7 @@ Read [backend/README.md](backend/README.md) before staging. The production servi
 ## Repository conventions
 
 This repository follows the module-first layout of ProjectHub. Read [docs/DEVELOPMENT-STANDARD.md](docs/DEVELOPMENT-STANDARD.md) before changing code. Builds emit ignored artifacts; edit authored source rather than dist. The original demo API contract is preserved.
+
+## Launch verification
+
+See [docs/LAUNCH-GATES.md](docs/LAUNCH-GATES.md), [legal release gates](docs/legal/RELEASE-GATES.md) and [GitHub Actions](https://github.com/piyush72yaduvanshi/vakeelNow/actions). Native CI produces a debug Android offline APK and an unsigned iOS simulator build only, not store releases. The real PostgreSQL integration runs only on an explicitly disposable loopback test database.

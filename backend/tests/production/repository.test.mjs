@@ -8,7 +8,7 @@ const input={service:'court_day',court:'Fictional Court',hearingDate:'2027-01-12
 const row={id,office_id:office,client_id:client,advocate_id:null,status:'submitted',version:1,created_at:new Date(),scope:''};
 function simulate(handler){
  const queries=[];let released=false;
- const db={async query(sql,params=[]){queries.push({sql,params});if(sql.startsWith('SELECT m.user_id'))return {rowCount:1,rows:[{user_id:client,role:'client',advocate_verified:false}]};return handler(sql,params)??{rowCount:0,rows:[]}},release(){released=true}};
+ const db={async query(sql,params=[]){queries.push({sql,params});if(sql.includes('resolve_request_actor('))return {rowCount:1,rows:[{user_id:client,role:'client',advocate_verified:false}]};return handler(sql,params)??{rowCount:0,rows:[]}},release(){released=true}};
  return {repo:new RequestRepository({connect:async()=>db}),queries,released:()=>released};
 }
 test('create commits idempotency, matter, audit and outbox together',async()=>{

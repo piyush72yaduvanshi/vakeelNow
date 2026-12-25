@@ -15,3 +15,13 @@ dist/
 *.ipa
 
 backend/node_modules/
+
+# Generated native projects and build reports
+mobile/android/
+mobile/ios/
+mobile/.metadata
+mobile/.flutter-plugins*
+mobile/analysis_options.yaml
+mobile/pubspec.lock
+playwright-report/
+test-results/

@@ -5,6 +5,16 @@ services:
       - "127.0.0.1:3000:3000"
     volumes:
       - demo_data:/app/data
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:3000/api/health').then(r=>{if(!r.ok)process.exitCode=1}).catch(()=>process.exitCode=1)"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
     restart: "no"
 volumes:
   demo_data:
