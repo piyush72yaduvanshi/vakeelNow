@@ -6,7 +6,7 @@ A working private legal-office collaboration demonstration. This is a **local-de
 
 **Requirement: Node.js 24 or later.** No npm packages, external APIs or database installation are required.
 
-Extract the ZIP, open the VakeelNow-MVP folder and run:
+Clone this repository (or extract its ZIP), open the repository root and run:
 
 ```sh
 npm start
@@ -68,18 +68,18 @@ npm run check
 npm test
 ```
 
-Seven automated integration tests cover authentication/session revocation, full matter lifecycle, access-control isolation, validation and cross-origin rejection, synthetic-document restrictions, verification/support resolution, web asset serving, and persistent data after restart.
+Seven local automated integration tests cover authentication/session revocation, full matter lifecycle, access-control isolation, validation and cross-origin rejection, synthetic-document restrictions, verification/support resolution, web asset serving, and persistent data after restart.
 
 ## Architecture
 
-- `server/`: Node.js HTTP JSON API, SQLite schema, scrypt password hashing, expiring hashed session tokens, role/office checks, audited transitions.
-- `web/`: responsive website, customer portal, advocate portal, admin console and PWA.
+- `backend/src/demo.mjs` and `backend/src/module/demo/`: Node.js HTTP JSON API, SQLite schema, scrypt password hashing, expiring hashed session tokens, role/office checks, audited transitions.
+- `frontend/src/`: responsive website, customer portal, advocate portal, admin console and PWA.
 - `mobile/`: Flutter client source and native scaffold generation scripts.
-- `tests/`: HTTP integration tests.
+- `backend/tests/demo/` and `frontend/tests/`: integration and frontend workflow tests.
 - `docs/API.md`: endpoint contract.
 - `docs/DELIVERY.md`: verification and limitations.
 
-The original plan recommended Fastify/PostgreSQL. For this runnable demo the implementation deliberately uses Node's built-in HTTP and SQLite to eliminate external dependencies. Move to PostgreSQL, a migration framework and typed validation before a production deployment.
+The original plan recommended Fastify/PostgreSQL. For this runnable demo the implementation deliberately uses Node's built-in HTTP and SQLite to eliminate external dependencies. A separate Fastify/PostgreSQL staging foundation is included; the demo remains runnable without dependencies.
 
 ## Reset development data
 
@@ -95,18 +95,31 @@ The repository preserves both implementations, including all authored applicatio
 
 | Folder | Purpose |
 |---|---|
-| `server/` | Local Node.js HTTP backend and SQLite database |
-| `web/` | Responsive PWA, client/advocate portals, and admin console |
+| `backend/` | Modular local demo and separate Fastify/PostgreSQL staging API, schema, tests, load script |
+| `frontend/` | Shared responsive PWA components, feature pages, platform adapters, built static assets |
 | `mobile/` | Flutter Android/iOS application source |
-| `tests/` | Local API integration tests |
-| `live-demo/` | Hosted Worker backend, D1 migration, installable PWA, and hosted-demo integration tests |
+| `backend/tests/`, `frontend/tests/` | Integration, workflow, domain, repository mock tests |
+| `demo/hosted/` | Hosted Worker backend, D1 migration, installable PWA, and hosted-demo integration tests |
 | `docs/` | API contracts, delivery notes and test results |
 
-Run both implementations’ checks and integration tests:
+Run all source checks and automated suites (including the production domain and repository mocks):
 
 ```sh
 npm run check:all
 npm run test:all
 ```
 
-See [live-demo/README.md](live-demo/README.md) for the hosted version. The hosted project-specific identity is deliberately not included; the source uses the same D1 binding configuration and has a reproducible build. No production secrets, live records or legal approval documents are included.
+See [demo/hosted/README.md](demo/hosted/README.md) for the hosted version. The hosted project-specific identity is deliberately not included; the source uses the same D1 binding configuration and has a reproducible build. No production secrets, live records or legal approval documents are included.
+
+## Production development track
+
+- `backend/src/module/tenant/requests/`: separate Fastify/PostgreSQL/OIDC service foundation with domain tests, transaction-safe request lifecycle, version preconditions, idempotency, outbox and office-level data boundaries.
+- `docs/PRODUCTION-ARCHITECTURE.md`: assumptions, 100,000-concurrent-user target, reliability/security gates and test plan.
+- `.github/workflows/checks.yml`: automated source and integration/domain checks.
+- Demo web interfaces now use a two-stage details/review/consent request flow, high-contrast focus indicators and responsive design improvements.
+
+Read [backend/README.md](backend/README.md) before staging. The production service is synthetic-only, has not been deployed or load-certified and does not yet replace the demo API.
+
+## Repository conventions
+
+This repository follows the module-first layout of ProjectHub. Read [docs/DEVELOPMENT-STANDARD.md](docs/DEVELOPMENT-STANDARD.md) before changing code. Builds emit ignored artifacts; edit authored source rather than dist. The original demo API contract is preserved.

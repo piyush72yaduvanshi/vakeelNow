@@ -1,0 +1,11 @@
+{
+  "name": "vakeelnow-live-demo",
+  "private": true,
+  "type": "module",
+  "version": "0.2.0",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "check": "node ../../scripts/check-source.mjs demo/hosted/worker && node --check scripts/build.mjs"
+  }
+}

@@ -13,3 +13,5 @@ dist/
 !.env.example
 *.apk
 *.ipa
+
+backend/node_modules/

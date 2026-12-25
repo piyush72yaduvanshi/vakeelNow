@@ -1,0 +1,2 @@
+const heading=(t,d='')=>'<div class="dash-head"><h1>'+t+'</h1>'+(d?'<p class="muted">'+d+'</p>':'')+'</div>';
+function rows(data){if(!data.length)return '<div class="empty">No requests yet. '+(me.role==='client'?'Create your first demo request.':'New office requests will appear here.')+'</div>';return '<div class="request-list">'+data.map(r=>'<button class="request-row" data-action="detail" data-id="'+esc(r.id)+'"><div><b>'+esc(r.service)+'</b><p>'+esc(r.id)+' · '+esc(r.court)+' · '+date(r.hearing_date)+'</p></div>'+status(r.status)+'</button>').join('')+'</div>'}

@@ -47,4 +47,4 @@ Notes: admin request overview returns metadata only, not the matter content. The
 
 ## DB entities
 offices, users, sessions, requests, events, messages, documents, tickets, audit.
-See server/db.mjs for actual schema and foreign keys.
+See backend/src/config/demo-db.mjs for actual schema and foreign keys.

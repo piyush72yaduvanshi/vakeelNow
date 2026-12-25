@@ -1,15 +1,18 @@
 #!/usr/bin/env sh
 set -eu
 cd "$(dirname "$0")"
-# Generate standard native platform directories without overwriting application code.
+# Preserve all application sources and tests while generating native scaffolds.
 TMP="$(mktemp -d)"
-cp lib/main.dart "$TMP/main.dart"
-cp pubspec.yaml "$TMP/pubspec.yaml"
-cp test/widget_test.dart "$TMP/widget_test.dart"
+cp -R lib test pubspec.yaml "$TMP/"
+restore() {
+  cp -R "$TMP/lib/." lib/
+  cp "$TMP/pubspec.yaml" pubspec.yaml
+  mkdir -p test
+  cp -R "$TMP/test/." test/
+  rm -rf "$TMP"
+}
+trap restore EXIT
 flutter create --platforms=android,ios --project-name=vakeelnow_demo --org=com.vakeelnow.demo .
-cp "$TMP/main.dart" lib/main.dart
-cp "$TMP/pubspec.yaml" pubspec.yaml
-mkdir -p test
-cp "$TMP/widget_test.dart" test/widget_test.dart
-rm -rf "$TMP"
+restore
+trap - EXIT
 flutter pub get

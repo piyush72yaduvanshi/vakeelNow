@@ -1,0 +1,21 @@
+{
+  "name": "@vakeelnow/production-api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/server.mjs",
+    "start:demo": "node src/demo.mjs",
+    "test": "node --test tests/production/*.test.mjs",
+    "test:demo": "node --test tests/demo/*.test.mjs",
+    "check": "node ../scripts/check-source.mjs backend/src"
+  },
+  "dependencies": {
+    "fastify": "^5.0.0",
+    "jose": "^6.0.0",
+    "pg": "^8.13.0"
+  }
+}

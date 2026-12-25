@@ -1,0 +1,1 @@
+async function login(email,password){const d=await api('/auth/login',{method:'POST',body:{email}});me=d.user;sessionStorage.setItem('vn-demo-role',d.role);await navigate(me.role==='admin'?'admin':'home');flash('Signed in to demo.')}
