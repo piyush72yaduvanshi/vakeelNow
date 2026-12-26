@@ -43,7 +43,7 @@ jobs:
     timeout-minutes: 12
     services:
       postgres:
-        image: postgres:16
+        image: pgvector/pgvector:pg16
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: synthetic-ci-local
@@ -55,6 +55,7 @@ jobs:
           --health-interval 5s --health-timeout 3s --health-retries 15
     env:
       ALLOW_DISPOSABLE_DATABASE: "true"
+      RUN_VECTOR_TEST: "true"
       TEST_DATABASE_URL: postgresql://postgres:synthetic-ci-local@127.0.0.1:5432/vakeelnow_test
     steps:
       - uses: actions/checkout@v4
@@ -67,7 +68,7 @@ jobs:
         run: |
           docker build -t vakeelnow-staging-ci backend
           docker run -d --name vn-staging-ci --network host --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
-            -e SYNTHETIC_ONLY=true -e DATABASE_URL=postgresql://vn_test_api:ephemeral-ci-only@127.0.0.1:5432/vakeelnow_test \
+            -e SYNTHETIC_ONLY=true -e VECTOR_RETRIEVAL=true -e DATABASE_URL=postgresql://vn_test_api:ephemeral-ci-only@127.0.0.1:5432/vakeelnow_test \
             -e OIDC_ISSUER=https://synthetic.invalid -e OIDC_AUDIENCE=vakeelnow-test -e OIDC_JWKS_URI=https://synthetic.invalid/jwks \
             vakeelnow-staging-ci
           test "$(docker exec vn-staging-ci id -u)" = 1000

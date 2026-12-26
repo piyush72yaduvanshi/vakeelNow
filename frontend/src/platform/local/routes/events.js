@@ -1,4 +1,4 @@
-app.addEventListener('click',async e=>{const b=e.target.closest('[data-action]');if(!b||busy)return;busy=true;try{
+app.addEventListener('click',async e=>{const b=e.target.closest('[data-action]');if(!b||busy)return;busy=true;app.setAttribute?.('aria-busy','true');try{
  switch(b.dataset.action){
  case 'scroll-login':document.querySelector('#login')?.scrollIntoView({behavior:'smooth'});break;
  case 'public-policy':page='policy';render();break;
@@ -10,12 +10,13 @@ app.addEventListener('click',async e=>{const b=e.target.closest('[data-action]')
  case 'transition':if(confirm('Apply this demo status change?'))await changeStatus(b.dataset.status);break;
  case 'document':openedDoc=(await api('/requests/'+current.id+'/documents/'+b.dataset.id)).document;render();break;
  case 'verify':if(confirm('Confirm synthetic enrolment evidence review?')){await api('/admin/advocates/'+b.dataset.id+'/verify',{method:'POST',body:{reviewed:true}});await navigate('admin');flash('Demo verification recorded.')}break;
+ case 'refresh-board':await navigate('workboard');flash('Board refreshed.');break;
  case 'task-move':await api('/tasks/'+b.dataset.id+'/transitions',{method:'POST',body:{status:b.dataset.status,version:Number(b.dataset.version)}});await navigate('workboard');flash('Task updated.');break;
  case 'logout':await api('/auth/logout',{method:'POST',body:{}});boardData={tasks:[],matters:[]};assistantHistory=[];me=null;page='home';items=[];current=null;requestDraft=null;reviewMode=false;render();flash('Signed out.');break;
  }
- }catch(err){flash(err.message,true)}finally{busy=false}});
+ }catch(err){flash(err.message,true)}finally{busy=false;app.setAttribute?.('aria-busy','false')}});
 app.addEventListener('change',e=>{if(e.target.id==='filter'){filter=e.target.value;render()}});
-app.addEventListener('submit',async e=>{const f=e.target.closest('[data-form]');if(!f)return;e.preventDefault();if(busy)return;busy=true;const v=Object.fromEntries(new FormData(f));const error=f.querySelector('.formerror');if(error)error.textContent='';try{
+app.addEventListener('submit',async e=>{const f=e.target.closest('[data-form]');if(!f)return;e.preventDefault();if(busy)return;busy=true;app.setAttribute?.('aria-busy','true');const v=Object.fromEntries(new FormData(f));const error=f.querySelector('.formerror');if(error)error.textContent='';try{
  switch(f.dataset.form){
  case 'login':await login(v.email,v.password);break;
  case 'request-review':requestDraft=v;reviewMode=true;render();document.querySelector('#main-workspace')?.focus();break;
@@ -29,5 +30,5 @@ app.addEventListener('submit',async e=>{const f=e.target.closest('[data-form]');
  case 'ticket':await api('/tickets',{method:'POST',body:v});await navigate('support');flash('Concern submitted.');break;
  case 'resolve':await api('/admin/tickets/'+f.dataset.id+'/resolve',{method:'POST',body:v});await navigate('support');flash('Ticket resolved.');break;
  }
- }catch(err){if(error)error.textContent=err.message;flash(err.message,true)}finally{busy=false}});
+ }catch(err){if(error)error.textContent=err.message;flash(err.message,true)}finally{busy=false;app.setAttribute?.('aria-busy','false')}});
 (async()=>{try{me=(await api('/me')).user;await navigate(me.role==='admin'?'admin':'home')}catch{me=null;render()}if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{})})();

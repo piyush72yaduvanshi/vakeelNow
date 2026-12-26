@@ -3,27 +3,30 @@ import { ApiError, requireCondition, normalizeRequest, normalizeIdempotencyKey, 
 const publicFields = 'id,office_id,client_id,advocate_id,service,court,hearing_date,summary,scope,status,version,created_at,updated_at';
 const operatorFields = 'id,office_id,service,status,version,created_at,updated_at';
 export class RequestRepository {
-  constructor(pool){this.pool=pool}
+  constructor(pool,{maxWaiting=64}={}){this.pool=pool;this.maxWaiting=maxWaiting}
   // Re-evaluate membership for each transaction. A trusted OIDC subject is the
   // identity; the role and verification state are resolved from PostgreSQL.
   async transaction(identity, officeId, work){
-    const db=await this.pool.connect();
+    requireCondition((this.pool.waitingCount||0)<this.maxWaiting,503,'SERVER_BUSY','Service temporarily busy. Retry later.');
+    let db;
+    try{db=await this.pool.connect()}catch{throw new ApiError(503,'SERVER_BUSY','Database temporarily unavailable. Retry later.')}
     try {
       await db.query('BEGIN');
       await db.query("SET LOCAL statement_timeout = '5s'");
       await db.query("SET LOCAL lock_timeout = '2s'");
+      await db.query("SET LOCAL idle_in_transaction_session_timeout = '10s'");
       const access=await db.query(`SELECT user_id,role,advocate_verified FROM public.resolve_request_actor($1,$2,$3)`, [identity.issuer,identity.subject,officeId]);
       requireCondition(access.rowCount===1,403,'OFFICE_ACCESS_DENIED','Office access denied.');
       const a=access.rows[0];
       const actor={userId:a.user_id,role:a.role,officeId,verified:a.advocate_verified};
-      await db.query("SELECT set_config('vakeelnow.office_id',$1,true)",[officeId]);
+      await db.query("SELECT set_config('vakeelnow.office_id',$1,true),set_config('vakeelnow.actor_id',$2,true),set_config('vakeelnow.document_access',$3,true)",[officeId,actor.userId,actor.role==='client'||(actor.role==='advocate'&&actor.verified)?'allowed':'denied']);
       const result=await work(db,actor);
       await db.query('COMMIT');return result;
     }catch(e){
-      try{await db.query('ROLLBACK')}catch{}
+      try{await db.query('ROLLBACK')}catch{db.release(true);db=null}
       if(e.code==='55P03'||e.code==='57014'||e.code==='40001'||e.code==='40P01')throw new ApiError(503,'RETRY_LATER','Temporary contention; retry with the same idempotency key.');
       throw e;
-    }finally{db.release()}
+    }finally{db?.release()}
   }
   async recordEvent(db,actor,row,kind){
     await db.query('INSERT INTO request_events(office_id,request_id,actor_id,kind,request_version) VALUES($1,$2,$3,$4,$5)',[actor.officeId,row.id,actor.userId,kind,row.version]);

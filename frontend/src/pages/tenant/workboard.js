@@ -4,7 +4,7 @@ let boardData={tasks:[],matters:[]},assistantHistory=[];
 function workboard(){
  const data=boardData;
  return heading('Matter workboard','Track fictional internal tasks for matters assigned to you.')+
- '<div class="board-summary">'+Object.entries(taskLabels).map(([k,label])=>'<div class="stat"><small>'+label+'</small><b>'+data.tasks.filter(t=>t.status===k).length+'</b></div>').join('')+'</div>'+
+ '<div class="between sectionhead"><h2>Task overview</h2>'+btn('Refresh board','refresh-board','secondary')+'</div><div class="board-summary">'+Object.entries(taskLabels).map(([k,label])=>'<div class="stat"><small>'+label+'</small><b>'+data.tasks.filter(t=>t.status===k).length+'</b></div>').join('')+'</div>'+
  '<section class="panel board-create"><h2>Create task</h2>'+(data.matters.length?'<form data-form="task-create" class="board-form">'+
  lbl('Task title','<input name="title" required minlength="3" maxlength="120" placeholder="Prepare fictional checklist">')+
  lbl('Assigned matter','<select name="matterId" required>'+data.matters.map(m=>'<option value="'+esc(m.id)+'">'+esc(m.id+' · '+m.service)+'</option>').join('')+'</select>')+

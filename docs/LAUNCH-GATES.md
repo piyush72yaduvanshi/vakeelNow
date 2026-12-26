@@ -34,3 +34,6 @@ The desktop and mobile navigation adjustments and staging readiness checks were 
 
 ## Workspace cycle verification
 25 original regression/demo/unit/mock/Worker tests, 1 real PostgreSQL integration (including task create/replay, stale update, DB audit and assistant ACL), and 4 actual Chromium desktop/mobile tests = 30 passing. Additional native/hosted feature parity, distributed rate limiting, vector/LLM integration, 100k staging workload, signed distribution and legal approval remain open. 100-client loopback request-read smoke (500 reads): ~888 RPS, p95 143ms, p99 179ms, zero errors; 800 total reads over 10/50/100 stages. Not a production benchmark.
+
+## Security-first cycle (26 Dec 2026)
+P0: PostgreSQL document ACL and forced RLS, shared per-actor assistant/document rate budgets verified across two pools, resource queue rejection verified. Local full-text retrieval verified. Optional pgvector rank feature implemented, actual extension CI pending. Flutter workboard/assistant sources and offline test added; native compilation for these changes pending CI. Real semantic model/generation, web hosted integration, independent security review, signed distribution, distributed 100k validation and legal signoff remain open. See SECURITY-FIRST-RAG.md.

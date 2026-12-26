@@ -5,6 +5,7 @@ The folder and naming convention is adapted from the user's original ProjectHub-
 ```text
 backend/
   migrations/                PostgreSQL schema (staging)
+  vector_migrations/         Optional pgvector staging extension
   load/                      Authorized synthetic staging load test
   src/
     config/                  Environment and database connection setup
@@ -18,6 +19,7 @@ backend/
       tenant/requests/       Staging routes, domain rules, repository
       tenant/tasks/          Assigned-counsel task workflow
       tenant/assistant/      Approved role-filtered guidance
+      tenant/documents/      Explicit document grants and retrieval
       demo/workspace/        Local SQLite task and assistant routes
     utils/                   Validation and HTTP primitives
     validators/              Staging JSON schemas

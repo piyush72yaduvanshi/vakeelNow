@@ -55,3 +55,9 @@ Staging uses /v1; local SQLite uses /api with the same route names. See WORKSPAC
 - POST /tasks: `{"id":"client-generated-uuid","matterId":"assigned-matter-id","title":"Fictional checklist","priority":"normal","dueDate":null,"syntheticOnly":true}`. In staging, matter ID is a UUID; local uses VN references. Same UUID + same payload replays; conflicting payload returns 409.
 - POST /tasks/:id/transitions: `{"status":"in_progress","version":1}`. Valid states: todo, in_progress, review, done. Stale or invalid transition returns 409. Audit is transactional.
 - POST /assistant/query: `{"question":"How do I move a task?","syntheticOnly":true}`. Role-scoped approved source answer, source IDs/versions, abstained flag. No LLM or external documents.
+
+### Staging-only approved document retrieval
+- GET /v1/documents/:id: explicit per-document actor grant, verified counsel or client; 404 for ungranted/missing/unapproved documents, 403 for operators.
+- POST /v1/assistant/query with scope=documents: two or fewer authorized approved excerpts with source IDs and versions, abstention if no match. Default scope retains built-in role-specific workflow guidance. No external LLM.
+- 429 with Retry-After on assistant/document shared budget exhaustion; 503 on resource saturation.
+See SECURITY-FIRST-RAG.md for role grants, optional pgvector migration and limitations.
