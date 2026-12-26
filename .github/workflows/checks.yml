@@ -64,6 +64,24 @@ jobs:
           node-version: "24"
       - run: npm ci --prefix backend --ignore-scripts --no-fund
       - run: node --test backend/tests/integration/postgres.test.mjs
+      - name: Verify synthetic PostgreSQL backup and restore
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          docker exec "$PG_CONTAINER" pg_dump -U postgres -Fc vakeelnow_test > "$RUNNER_TEMP/vn-synthetic.dump"
+          test -s "$RUNNER_TEMP/vn-synthetic.dump"
+          docker exec "$PG_CONTAINER" createdb -U postgres vakeelnow_restore_test
+          docker exec -i "$PG_CONTAINER" pg_restore --exit-on-error -U postgres -d vakeelnow_restore_test < "$RUNNER_TEMP/vn-synthetic.dump"
+          for table in assistance_requests counsel_tasks approved_documents document_grants; do
+            source=$(docker exec "$PG_CONTAINER" psql -U postgres -d vakeelnow_test -Atc "SELECT count(*) FROM $table")
+            restored=$(docker exec "$PG_CONTAINER" psql -U postgres -d vakeelnow_restore_test -Atc "SELECT count(*) FROM $table")
+            test "$source" = "$restored"
+          done
+          docker exec "$PG_CONTAINER" dropdb -U postgres vakeelnow_restore_test
+          rm -f "$RUNNER_TEMP/vn-synthetic.dump"
+      - name: Validate private ingress configuration
+        run: docker run --rm --add-host vakeelnow-api:127.0.0.1 -v "$PWD/ops/nginx/staging.conf:/etc/nginx/nginx.conf:ro" nginx:stable-alpine nginx -t
       - name: Build and verify staging API container
         run: |
           docker build -t vakeelnow-staging-ci backend

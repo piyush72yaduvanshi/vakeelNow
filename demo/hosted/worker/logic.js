@@ -12,7 +12,7 @@ export async function api(req,env){
  if(p==='/api/me'&&m==='GET')return json(200,{user:u});
  if(p==='/api/reset'&&m==='POST'){const b=await body(req);assert(b.confirm===true,400,'Confirm fictional reset.');await commit(env,owner,revision,seed());return json(200,{ok:true})}
  const context={req,p,m,u,s,save};
- for(const routes of [requestsRoutes,supportRoutes,adminRoutes]){const response=await routes(context);if(response)return response}
+ for(const routes of [requestsRoutes,supportRoutes,adminRoutes,workspaceRoutes]){const response=await routes(context);if(response)return response}
  return json(404,{error:'Endpoint not found.'})
  }catch(e){if(!(e instanceof HttpErr))console.error('Demo API error',e.message);return json(e.status||500,{error:e.status?e.message:'Unexpected demo server error.'})}
 }

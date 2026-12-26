@@ -34,4 +34,20 @@ export class DocumentRepository {
    ORDER BY ts_rank_cd(search_vector,plainto_tsquery('english',$2)) DESC,id LIMIT 2`,[actor.officeId,question]);
   return rows;
  }
+ async semanticSearch(db,actor,vector){
+  requireDocumentAccess(actor);
+  const {rows}=await db.query(`WITH allowed AS MATERIALIZED (
+    SELECT id,title,passage,version,semantic_embedding FROM approved_documents
+    WHERE office_id=$1 AND approved AND synthetic_only AND semantic_revision=version)
+    SELECT id,title,passage,version FROM allowed
+    WHERE (semantic_embedding <=> $2::vector)<=0.55
+    ORDER BY semantic_embedding <=> $2::vector,id LIMIT 2`,[actor.officeId,vectorLiteral(vector)]);
+  return rows;
+ }
+ async recheck(db,actor,selected){
+  requireDocumentAccess(actor);
+  const {rows}=await db.query('SELECT id,title,passage,version FROM approved_documents WHERE office_id=$1 AND id=ANY($2::uuid[]) AND approved AND synthetic_only',[actor.officeId,selected.map(r=>r.id)]);
+  return selected.map(s=>rows.find(r=>r.id===s.id&&r.version===s.version&&r.passage===s.passage&&r.title===s.title)).filter(Boolean);
+ }
+
 }

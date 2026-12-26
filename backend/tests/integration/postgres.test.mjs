@@ -23,7 +23,7 @@ test('real PostgreSQL migration, limited role, JWT, RLS, retries, lifecycle and 
  await admin.query(readFileSync(new URL('../../migrations/0002_membership_boundary.sql',import.meta.url),'utf8'));
  await admin.query(readFileSync(new URL('../../migrations/0003_counsel_tasks.sql',import.meta.url),'utf8'));
  await admin.query(readFileSync(new URL('../../migrations/0004_document_boundary.sql',import.meta.url),'utf8'));
- if(vectorRetrieval)await admin.query(readFileSync(new URL('../../vector_migrations/0001_pgvector.sql',import.meta.url),'utf8'));
+ if(vectorRetrieval){await admin.query(readFileSync(new URL('../../vector_migrations/0001_pgvector.sql',import.meta.url),'utf8'));await admin.query(readFileSync(new URL('../../vector_migrations/0002_semantic.sql',import.meta.url),'utf8'));}
  await admin.query("CREATE ROLE vn_test_api LOGIN PASSWORD 'ephemeral-ci-only' NOSUPERUSER NOBYPASSRLS");
  await admin.query(`GRANT USAGE ON SCHEMA public TO vn_test_api;
  GRANT EXECUTE ON FUNCTION public.resolve_request_actor(text,text,uuid) TO vn_test_api;
@@ -76,7 +76,7 @@ test('real PostgreSQL migration, limited role, JWT, RLS, retries, lifecycle and 
  assert.equal((await request('POST','/v1/tasks','advocate',{...task,matterId:other})).statusCode,404);
  const creates=await Promise.all(Array.from({length:4},()=>request('POST','/v1/tasks','advocate',task)));
  assert.equal(creates.filter(r=>r.statusCode===201).length,1);
- assert.equal(creates.filter(r=>r.statusCode===200).length,3);
+ assert.equal(creates.filter(r=>r.statusCode===200).length,3,JSON.stringify(creates.map(r=>({status:r.statusCode,body:r.json()}))));
  assert.equal((await request('GET','/v1/tasks','advocate')).json().tasks[0].id,taskId);
  const move=()=>request('POST','/v1/tasks/'+taskId+'/transitions','advocate',{version:1,status:'in_progress'});
  assert.deepEqual((await Promise.all([move(),move()])).map(r=>r.statusCode).sort(),[200,409]);
@@ -108,6 +108,20 @@ test('real PostgreSQL migration, limited role, JWT, RLS, retries, lifecycle and 
  await admin.query('DELETE FROM document_grants WHERE office_id=$1 AND document_id=$2 AND actor_id=$3',[office,docId,ids.client]);
  assert.equal((await request('GET',path,'client')).statusCode,404);
  assert.equal((await askDocs('client','scheduling checklist')).json().abstained,true);
+ if(vectorRetrieval){
+  await admin.query('GRANT SELECT,INSERT,UPDATE ON external_inference_budget TO vn_test_api');
+  await admin.query('INSERT INTO document_grants(office_id,document_id,actor_id) VALUES($1,$2,$3)',[office,docId,ids.client]);
+  const vector=Array.from({length:1536},(_,i)=>i?0:1);
+  await admin.query('UPDATE approved_documents SET semantic_embedding=$1::vector,semantic_revision=version WHERE approved',[JSON.stringify(vector)]);
+  let calls=0;const ai=createStagingApp({pool:new pg.Pool({connectionString:appUrl.href,max:4}),authenticate,logLevel:'silent',semanticDailyLimit:2,semanticProvider:{async embed(){calls++;return vector},async select(q,docs){calls++;assert.deepEqual(docs.map(d=>d.id),[docId]);return [0]}}});t.after(()=>ai.close());
+  const query=()=>ai.inject({method:'POST',url:'/v1/assistant/query',headers:{authorization:'Bearer '+tokens.client,'x-office-id':office},payload:{scope:'semantic',question:'synthetic checklist',syntheticOnly:true,externalInferenceConsent:true}});
+  const ans=await query();assert.equal(ans.statusCode,200);assert.deepEqual(ans.json().sources.map(s=>s.id),[docId]);assert.equal(calls,2);
+  await admin.query('UPDATE approved_documents SET passage=$1 WHERE office_id=$2 AND id=$3',['Updated fictional checklist.',office,docId]);
+  assert.equal((await query()).json().abstained,true);assert.equal(calls,3);
+  assert.equal((await query()).statusCode,429);assert.equal(calls,3);
+  await admin.query('DELETE FROM document_grants WHERE office_id=$1 AND document_id=$2 AND actor_id=$3',[office,docId,ids.client]);
+ }
+
  // Two independently instantiated API pools compete against one database counter.
  const second=(await admin.query('SELECT extract(second from clock_timestamp())::float8 s')).rows[0].s;
  if(second>57)await new Promise(r=>setTimeout(r,(60-second)*1000+100));

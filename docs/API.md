@@ -61,3 +61,6 @@ Staging uses /v1; local SQLite uses /api with the same route names. See WORKSPAC
 - POST /v1/assistant/query with scope=documents: two or fewer authorized approved excerpts with source IDs and versions, abstention if no match. Default scope retains built-in role-specific workflow guidance. No external LLM.
 - 429 with Retry-After on assistant/document shared budget exhaustion; 503 on resource saturation.
 See SECURITY-FIRST-RAG.md for role grants, optional pgvector migration and limitations.
+
+### Optional external synthetic semantic retrieval
+POST /v1/assistant/query with scope=semantic, syntheticOnly=true, externalInferenceConsent=true. Server opt-in is required. The semantic provider embeds the query and chooses approved excerpts; final text is exact authorized passages with citations, no free-form legal advice. 503 when disabled/provider unavailable, 429 when daily budget is exhausted. Do not submit real legal or personal data. See OPERATIONS-AND-SEMANTIC-RELEASE.md.

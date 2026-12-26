@@ -7,7 +7,9 @@ import {registerTaskRoutes} from './module/tenant/tasks/tasks.routes.mjs';
 import {registerAssistantRoutes} from './module/tenant/assistant/assistant.routes.mjs';
 import {DocumentRepository} from './module/tenant/documents/documents.repository.mjs';
 import {registerDocumentRoutes} from './module/tenant/documents/documents.routes.mjs';
-export function createStagingApp({pool,authenticate,logLevel='info',maxWaiting=64,assistantLimit=30,documentLimit=60,vectorRetrieval=false}){
+import {registerMetrics} from './middleware/metrics.mjs';
+import {createSemanticService} from './module/tenant/assistant/semantic.service.mjs';
+export function createStagingApp({pool,authenticate,logLevel='info',maxWaiting=64,assistantLimit=30,documentLimit=60,vectorRetrieval=false,semanticProvider=null,semanticDailyLimit=100,semanticMaxInFlight=4,metricsToken=null}){
 const repo=new RequestRepository(pool,{maxWaiting});
 const documents=new DocumentRepository(repo,{documentLimit,vectorRetrieval});
 const app=Fastify({logger:{level:logLevel,redact:['req.headers.authorization','req.headers.cookie']},bodyLimit:16*1024,requestTimeout:10000,connectionTimeout:10000,disableRequestLogging:true,ajv:{customOptions:{coerceTypes:false,removeAdditional:false,useDefaults:false}}});
@@ -16,6 +18,7 @@ app.addHook('onSend',async(_,reply,payload)=>{
   reply.header('Cache-Control','no-store').header('X-Content-Type-Options','nosniff').header('Referrer-Policy','no-referrer');
   return payload;
 });
+registerMetrics(app,pool,metricsToken);
 app.get('/health/live',async()=>({status:'ok',mode:'synthetic-staging'}));
 app.get('/health/ready',async(_,reply)=>{
   try{
@@ -34,8 +37,9 @@ app.get('/health/ready',async(_,reply)=>{
       AND NOT has_table_privilege(current_user,to_regclass('public.approved_documents'),'INSERT,UPDATE,DELETE,TRUNCATE')
       AND NOT has_table_privilege(current_user,to_regclass('public.document_grants'),'INSERT,UPDATE,DELETE,TRUNCATE')
       AND (NOT $1::boolean OR (EXISTS (SELECT 1 FROM pg_extension WHERE extname='vector') AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='approved_documents' AND column_name='embedding')))
+      AND (NOT $2::boolean OR (to_regclass('public.external_inference_budget') IS NOT NULL AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='approved_documents' AND column_name='semantic_embedding')))
       AND coalesce(has_function_privilege(current_user,to_regprocedure('public.resolve_request_actor(text,text,uuid)'),'EXECUTE'),false)
-      AS ready FROM pg_catalog.pg_roles r WHERE r.rolname=current_user`,[vectorRetrieval]);
+      AS ready FROM pg_catalog.pg_roles r WHERE r.rolname=current_user`,[vectorRetrieval,!!semanticProvider]);
     if(rows[0]?.ready===true)return {status:'ready'};
   }catch{/* Keep operational details private. */}
   return reply.code(503).send({status:'not_ready'});
@@ -43,7 +47,8 @@ app.get('/health/ready',async(_,reply)=>{
 registerRequestRoutes(app,repo,authenticate);
 registerTaskRoutes(app,new TaskRepository(repo),authenticate);
 registerDocumentRoutes(app,documents,authenticate);
-registerAssistantRoutes(app,repo,authenticate,documents,{assistantLimit});
+const semanticService=semanticProvider?createSemanticService({repo,documents,provider:semanticProvider,dailyLimit:semanticDailyLimit,maxInFlight:semanticMaxInFlight,assistantLimit}):null;
+registerAssistantRoutes(app,repo,authenticate,documents,{assistantLimit,semanticService});
 app.setErrorHandler((err,req,reply)=>{
   if(err instanceof ApiError){if(err.status===429)reply.header('Retry-After','60');if(err.status===503)reply.header('Retry-After','2');return reply.code(err.status).send({error:{code:err.code,message:err.message,requestId:req.id}});}
   if(err.validation)return reply.code(400).send({error:{code:'VALIDATION_ERROR',message:'Check the provided fields.',requestId:req.id}});

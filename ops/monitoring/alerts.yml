@@ -1,0 +1,18 @@
+groups:
+  - name: vakeelnow-staging
+    rules:
+      - alert: VakeelNowHighServerErrorRate
+        expr: sum(rate(vn_http_responses_total{status_class="5xx"}[5m])) / clamp_min(sum(rate(vn_http_responses_total[5m])), 0.001) > 0.01
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "Staging API 5xx ratio exceeds 1%" }
+      - alert: VakeelNowPoolQueue
+        expr: max(vn_db_pool_waiting) > 32
+        for: 2m
+        labels: { severity: warning }
+        annotations: { summary: "Database pool queue remains elevated" }
+      - alert: VakeelNowP95Latency
+        expr: histogram_quantile(0.95, sum by (le) (rate(vn_http_request_duration_seconds_bucket[5m]))) > 0.35
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "Staging API p95 exceeds 350ms" }
