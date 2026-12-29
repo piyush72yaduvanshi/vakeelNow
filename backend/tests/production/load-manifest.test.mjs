@@ -11,3 +11,11 @@ test('load manifests require distinct synthetic identities and enough token life
  assert.throws(()=>validateShard([entry('three')],2,decode,seen,now),/exactly/);
  assert.throws(()=>validateShard([entry('three')],1,s=>({...decode(s),claims:{...decode(s).claims,iat:now-400}}),seen,now),/validity window/);
 });
+test('100,000 fictional identities across 20 shards validate without requests',()=>{
+ const global=new Set();
+ const total=Array.from({length:20},(_,shard)=>{
+  const accounts=Array.from({length:5000},(_,i)=>entry('synthetic-'+(shard*5000+i)));
+  return validateShard(accounts,5000,decode,global,now);
+ }).reduce((a,b)=>a+b,0);
+ assert.equal(total,100000);assert.equal(global.size,100000);
+});

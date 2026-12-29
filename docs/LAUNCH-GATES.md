@@ -52,3 +52,6 @@ Previous main 86bd553, CI run 51886139528: Android debug APK, unsigned iOS simul
 
 ## 29 Dec staging operations cycle
 See STAGING-OPERATIONS.md. Private Compose stack, secret files, Prometheus DNS scrape/rules, encrypted backup and guarded restore, optional RabbitMQ publisher, live OIDC smoke and global synthetic load manifest preflight are implemented. Actual hosted staging, live IdP/AI calls, external broker deployment, production monitoring/backup, signed releases, actual 100k distributed load and independent review remain pending. New container/broker/backup CI runtime verification pending.
+
+## 29 Dec acceptance verification follow-up
+CI 52531611735: regression, Docker, browser, Android debug and iOS simulator passed; PostgreSQL/pgvector, RabbitMQ broker and encrypted backup/restore steps passed; final Prometheus host-loopback query failed because monitoring is on an internal-only bridge. New change removes the misleading host port and probes inside the container. Actual runtime pass must be confirmed in the new CI. Added local HTTPS JWKS smoke, 100k offline manifest test, file-based AI smoke secret support, acceptance evidence and privacy inventory drafts. No actual live vendor call, distributed network benchmark, release signing, external security opinion or legal clearance. See release/ACCEPTANCE-EVIDENCE.md and legal/DATA-INVENTORY-DRAFT.md.

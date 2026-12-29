@@ -21,6 +21,8 @@ jobs:
       - run: npm ci --prefix backend --ignore-scripts --no-fund
       - run: npm run check:all
       - run: npm run test:all
+      - name: Audit locked backend production dependencies
+        run: npm audit --prefix backend --omit=dev --audit-level=high
   browser-workflow:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -148,7 +150,7 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/internal/metrics)" = 404
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/v1/requests)" = 401
           for attempt in $(seq 1 12); do
-            if curl -fsSG 'http://127.0.0.1:19090/api/v1/query' --data-urlencode 'query=up{job="vakeelnow-api"}' | jq -e '.data.result | length >= 1 and all(.[]; .value[1] == "1")'; then exit 0; fi
+            if compose exec -T prometheus wget -qO- 'http://127.0.0.1:9090/api/v1/query?query=up%7Bjob%3D%22vakeelnow-api%22%7D' | jq -e '.data.result | length >= 1 and all(.[]; .value[1] == "1")'; then exit 0; fi
             sleep 5
           done
           exit 1
@@ -194,10 +196,20 @@ jobs:
           flutter analyze --no-fatal-infos
           flutter test
           flutter build apk --debug
+      - name: Verify preview APK signature and checksum
+        working-directory: mobile/build/app/outputs/flutter-apk
+        run: |
+          set -euo pipefail
+          signer=$(find "${ANDROID_HOME:?}/build-tools" -type f -name apksigner | sort -V | tail -1)
+          test -x "$signer"
+          "$signer" verify --verbose --print-certs app-debug.apk
+          sha256sum app-debug.apk > app-debug.apk.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: VakeelNow-Android-Offline-Demo
-          path: mobile/build/app/outputs/flutter-apk/app-debug.apk
+          path: |
+            mobile/build/app/outputs/flutter-apk/app-debug.apk
+            mobile/build/app/outputs/flutter-apk/app-debug.apk.sha256
           if-no-files-found: error
           retention-days: 14
   ios-preview:
@@ -220,9 +232,12 @@ jobs:
           flutter test
           flutter build ios --simulator --debug --no-codesign
           ditto -c -k --sequesterRsrc --keepParent build/ios/iphonesimulator/Runner.app VakeelNow-iOS-Simulator.zip
+          shasum -a 256 VakeelNow-iOS-Simulator.zip > VakeelNow-iOS-Simulator.zip.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: VakeelNow-iOS-Simulator
-          path: mobile/VakeelNow-iOS-Simulator.zip
+          path: |
+            mobile/VakeelNow-iOS-Simulator.zip
+            mobile/VakeelNow-iOS-Simulator.zip.sha256
           if-no-files-found: error
           retention-days: 14
