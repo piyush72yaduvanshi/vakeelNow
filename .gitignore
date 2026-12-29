@@ -25,3 +25,12 @@ mobile/analysis_options.yaml
 mobile/pubspec.lock
 playwright-report/
 test-results/
+# Local secret mounts, backup bundles, native signing material
+secrets/
+backup-*/
+*.dump
+*.dump.cms
+*.p12
+*.jks
+*.keystore
+*.mobileprovision

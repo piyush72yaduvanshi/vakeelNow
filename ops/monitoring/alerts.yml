@@ -26,3 +26,8 @@ groups:
         for: 5m
         labels: { severity: warning }
         annotations: { summary: "Staging API 503 ratio exceeds 1%" }
+      - alert: VakeelNowApiScrapeDown
+        expr: up{job="vakeelnow-api"} == 0 or absent(up{job="vakeelnow-api"})
+        for: 1m
+        labels: { severity: critical }
+        annotations: { summary: "Private staging API metrics unavailable" }

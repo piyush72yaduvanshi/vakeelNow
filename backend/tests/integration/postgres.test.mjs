@@ -6,6 +6,9 @@ import pg from 'pg';
 import {generateKeyPair,exportJWK,createLocalJWKSet,SignJWT} from 'jose';
 import {featureVector,vectorLiteral} from '../../src/module/tenant/documents/embedding.mjs';
 import {createStagingApp} from '../../src/app.mjs';
+import {dispatchOne,verifyBrokerRole} from '../../src/module/operations/outbox/broker.repository.mjs';
+import {createRabbitPublisher,queueName} from '../../src/module/operations/outbox/rabbit-publisher.mjs';
+import amqp from 'amqplib';
 import {deliverBatch,verifyWorkerRole} from '../../src/module/operations/outbox/outbox.repository.mjs';
 import {createOidcAuthenticator} from '../../src/middleware/oidc-auth.mjs';
 const url=process.env.TEST_DATABASE_URL;
@@ -25,6 +28,7 @@ test('real PostgreSQL migration, limited role, JWT, RLS, retries, lifecycle and 
  await admin.query(readFileSync(new URL('../../migrations/0003_counsel_tasks.sql',import.meta.url),'utf8'));
  await admin.query(readFileSync(new URL('../../migrations/0004_document_boundary.sql',import.meta.url),'utf8'));
  await admin.query(readFileSync(new URL('../../migrations/0005_internal_event_delivery.sql',import.meta.url),'utf8'));
+ await admin.query(readFileSync(new URL('../../migrations/0006_broker_dispatch.sql',import.meta.url),'utf8'));
  if(vectorRetrieval){await admin.query(readFileSync(new URL('../../vector_migrations/0001_pgvector.sql',import.meta.url),'utf8'));await admin.query(readFileSync(new URL('../../vector_migrations/0002_semantic.sql',import.meta.url),'utf8'));}
  await admin.query("CREATE ROLE vn_test_api LOGIN PASSWORD 'ephemeral-ci-only' NOSUPERUSER NOBYPASSRLS");
  await admin.query(`GRANT USAGE ON SCHEMA public TO vn_test_api;
@@ -170,6 +174,40 @@ test('real PostgreSQL migration, limited role, JWT, RLS, retries, lifecycle and 
  assert.equal(await deliverBatch(worker),0);
  assert.equal((await admin.query('SELECT count(*)::int n FROM internal_event_receipts')).rows[0].n,4);
  assert.equal((await admin.query('SELECT count(*)::int n FROM outbox WHERE published_at IS NOT NULL AND attempts=1')).rows[0].n,4);
+ // Broker-dispatch privileges and rollback are checked against real PostgreSQL even without RabbitMQ.
+ await admin.query("CREATE ROLE vn_test_broker LOGIN PASSWORD 'ephemeral-broker-only' NOSUPERUSER NOBYPASSRLS; GRANT vn_broker_publisher TO vn_test_broker");
+ const brokerUrl=new URL(url);brokerUrl.username='vn_test_broker';brokerUrl.password='ephemeral-broker-only';
+ const brokerPool=new pg.Pool({connectionString:brokerUrl.href,max:2});t.after(()=>brokerPool.end());
+ await verifyBrokerRole(brokerPool);
+ await assert.rejects(verifyBrokerRole(worker),/Restricted broker identity/);
+ await assert.rejects(brokerPool.query('SELECT office_id FROM internal_event_receipts'),e=>e.code==='42501');
+ await assert.rejects(dispatchOne(brokerPool,{publish:async()=>{throw Error('synthetic broker nack')}}),/nack/);
+ assert.equal((await admin.query('SELECT count(*)::int n FROM internal_event_receipts WHERE broker_confirmed_at IS NOT NULL')).rows[0].n,0);
+ const idsSeen=new Set();
+ if(process.env.RUN_BROKER_TEST==='true'){
+  const rabbit=process.env.TEST_BROKER_URL;
+  if(!rabbit||new URL(rabbit).hostname!=='127.0.0.1')throw Error('Dedicated loopback broker required.');
+  const publisher=await createRabbitPublisher({url:rabbit,allowLoopbackTest:true});t.after(()=>publisher.close());
+  for(let i=0;i<4;i++)assert.equal(await dispatchOne(brokerPool,publisher),true);
+  assert.equal(await dispatchOne(brokerPool,publisher),false);
+  const connection=await amqp.connect(rabbit);
+  const ch=await connection.createChannel();t.after(async()=>{await ch.close();await connection.close()});
+  for(let i=0;i<4;i++){
+   const message=await ch.get(queueName,{noAck:false});assert.ok(message);
+   const event=JSON.parse(message.content.toString('utf8'));
+   assert.equal(event.syntheticOnly,true);assert.equal(event.eventId,message.properties.messageId);
+   assert.deepEqual(Object.keys(event).sort(),['eventId','schemaVersion','syntheticOnly','type','version']);
+   idsSeen.add(event.eventId);ch.ack(message);
+  }
+  assert.equal(await ch.get(queueName),false);
+ }else{
+  const stub={publish:async e=>idsSeen.add(e.eventId)};
+  for(let i=0;i<4;i++)assert.equal(await dispatchOne(brokerPool,stub),true);
+  assert.equal(await dispatchOne(brokerPool,stub),false);
+ }
+ assert.equal(idsSeen.size,4);
+ assert.equal((await admin.query('SELECT count(*)::int n FROM internal_event_receipts WHERE broker_confirmed_at IS NOT NULL')).rows[0].n,4);
+
 
  assert.equal((await pool.query('SELECT count(*)::int n FROM assistance_requests')).rows[0].n,0,'RLS blocks queries without scope');
  await assert.rejects(pool.query('UPDATE memberships SET active=false'),e=>e.code==='42501');

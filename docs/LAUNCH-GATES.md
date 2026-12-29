@@ -49,3 +49,6 @@ Previous main 86bd553, CI run 51886139528: Android debug APK, unsigned iOS simul
 - External identity foundation now enforces RFC 9068-style access tokens, allowed client IDs, bounded token age and rejects ID tokens. Mock remote JWKS and actual PostgreSQL membership test pass; external IdP and client sign-in unverified.
 - Explicit opt-in fixed synthetic semantic provider smoke entrypoint added. Real provider calls remain unexecuted. Metrics report aggregate 429/503 counters and alert examples, not deployed monitoring.
 - Staging remains synthetic-only. No public load, 100k capacity verification, signed releases, independent security audit or legal clearance.
+
+## 29 Dec staging operations cycle
+See STAGING-OPERATIONS.md. Private Compose stack, secret files, Prometheus DNS scrape/rules, encrypted backup and guarded restore, optional RabbitMQ publisher, live OIDC smoke and global synthetic load manifest preflight are implemented. Actual hosted staging, live IdP/AI calls, external broker deployment, production monitoring/backup, signed releases, actual 100k distributed load and independent review remain pending. New container/broker/backup CI runtime verification pending.

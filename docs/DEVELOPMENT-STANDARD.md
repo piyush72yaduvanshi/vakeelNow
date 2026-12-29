@@ -27,6 +27,7 @@ backend/
     demo.mjs                 Local SQLite bootstrap
     server.mjs               Staging Fastify bootstrap
     worker.mjs               Separate synthetic internal event worker
+    broker-worker.mjs        Opt-in restricted synthetic broker dispatcher
   tests/demo/
   tests/production/
 frontend/
@@ -49,6 +50,7 @@ mobile/
     pages/                   Auth, customer and workspace features
     main.dart                Flutter application entry
 demo/hosted/                 Isolated Worker/D1 adapter and tests
+ops/                         Private staging, monitoring and backup tooling
 docs/                        Architecture, API, verification and standards
 scripts/                     Shared engineering checks
 .github/workflows/           CI

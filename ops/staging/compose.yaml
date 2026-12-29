@@ -1,0 +1,103 @@
+# Single-host private synthetic staging reference. Database is provisioned separately.
+# All secret paths must point outside this repository. No public listener.
+services:
+  vakeelnow-api:
+    build:
+      context: ../../backend
+    environment:
+      SYNTHETIC_ONLY: "true"
+      VECTOR_RETRIEVAL: "true"
+      EXTERNAL_SYNTHETIC_AI: "false"
+      DATABASE_URL_FILE: /run/secrets/api_database_url
+      METRICS_TOKEN_FILE: /run/secrets/metrics_token
+      OIDC_ISSUER: "${OIDC_ISSUER:?Required}"
+      OIDC_AUDIENCE: "${OIDC_AUDIENCE:?Required}"
+      OIDC_ALLOWED_CLIENT_IDS: "${OIDC_ALLOWED_CLIENT_IDS:?Required}"
+      OIDC_JWKS_URI: "${OIDC_JWKS_URI:?Required}"
+      DB_POOL_MAX: "${DB_POOL_MAX:-10}"
+      DB_MAX_WAITERS: "${DB_MAX_WAITERS:-64}"
+    secrets: [api_database_url, metrics_token]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 128
+    mem_limit: 512m
+    cpus: 2
+    restart: "on-failure:5"
+    networks: [edge, database, monitoring]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+  worker:
+    build:
+      context: ../../backend
+    command: ["node","src/worker.mjs"]
+    environment:
+      SYNTHETIC_ONLY: "true"
+      OUTBOX_DATABASE_URL_FILE: /run/secrets/worker_database_url
+      WORKER_HEARTBEAT: "true"
+    secrets: [worker_database_url]
+    healthcheck:
+      test: ["CMD","node","-e","const n=Number(require('fs').readFileSync('/tmp/vn-worker-heartbeat','utf8'));if(!Number.isFinite(n)||Date.now()-n>45000||n>Date.now())process.exit(1)"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    mem_limit: 256m
+    cpus: 1
+    restart: "on-failure:5"
+    networks: [database]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+  ingress:
+    image: nginx:stable-alpine
+    depends_on:
+      vakeelnow-api:
+        condition: service_healthy
+    volumes:
+      - ../nginx/staging.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "127.0.0.1:${STAGING_PORT:-18080}:8080"
+    security_opt: [no-new-privileges:true]
+    pids_limit: 128
+    mem_limit: 128m
+    restart: "on-failure:5"
+    networks: [edge]
+  prometheus:
+    image: prom/prometheus:v3.13.7
+    depends_on:
+      vakeelnow-api:
+        condition: service_healthy
+    command: ["--config.file=/etc/prometheus/prometheus.yml","--storage.tsdb.path=/prometheus","--storage.tsdb.retention.time=7d","--storage.tsdb.retention.size=1GB"]
+    volumes:
+      - ../monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - monitoring_data:/prometheus
+    secrets: [metrics_token]
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-19090}:9090"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 128
+    mem_limit: 512m
+    restart: "on-failure:5"
+    networks: [monitoring]
+secrets:
+  api_database_url:
+    file: "${API_DATABASE_SECRET:?Required}"
+  worker_database_url:
+    file: "${WORKER_DATABASE_SECRET:?Required}"
+  metrics_token:
+    file: "${METRICS_SECRET:?Required}"
+networks:
+  edge: {}
+  database: {}
+  monitoring:
+    internal: true
+volumes:
+  monitoring_data: {}

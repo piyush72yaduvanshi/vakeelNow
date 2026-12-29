@@ -41,7 +41,7 @@ jobs:
           retention-days: 7
   postgres-integration:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 20
     services:
       postgres:
         image: pgvector/pgvector:pg16
@@ -54,7 +54,19 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U postgres -d vakeelnow_test"
           --health-interval 5s --health-timeout 3s --health-retries 15
+      rabbitmq:
+        image: rabbitmq:4.1-alpine
+        env:
+          RABBITMQ_DEFAULT_USER: vn_ci
+          RABBITMQ_DEFAULT_PASS: ephemeral-rabbit-ci-only
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 5s --health-timeout 5s --health-retries 20
     env:
+      RUN_BROKER_TEST: "true"
+      TEST_BROKER_URL: amqp://vn_ci:ephemeral-rabbit-ci-only@127.0.0.1:5672
       ALLOW_DISPOSABLE_DATABASE: "true"
       RUN_VECTOR_TEST: "true"
       TEST_DATABASE_URL: postgresql://postgres:synthetic-ci-local@127.0.0.1:5432/vakeelnow_test
@@ -65,22 +77,43 @@ jobs:
           node-version: "24"
       - run: npm ci --prefix backend --ignore-scripts --no-fund
       - run: node --test backend/tests/integration/postgres.test.mjs
-      - name: Verify synthetic PostgreSQL backup and restore
+      - name: Verify encrypted synthetic backup and disposable restore
         env:
           PG_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           set -euo pipefail
-          docker exec "$PG_CONTAINER" pg_dump -U postgres -Fc vakeelnow_test > "$RUNNER_TEMP/vn-synthetic.dump"
-          test -s "$RUNNER_TEMP/vn-synthetic.dump"
+          export SYNTHETIC_ONLY=true APPROVE_SYNTHETIC_BACKUP=true APPROVE_DISPOSABLE_RESTORE=true
+          export PGHOST=127.0.0.1 PGPORT=5432 PGUSER=postgres PGPASSWORD=synthetic-ci-local PGDATABASE=vakeelnow_test
+          keydir="$RUNNER_TEMP/vn-cms"
+          export BACKUP_DIRECTORY="$RUNNER_TEMP/vn-backups" RESTORE_TMP_DIRECTORY="$RUNNER_TEMP/vn-restore"
+          mkdir -m 700 "$keydir" "$BACKUP_DIRECTORY" "$RESTORE_TMP_DIRECTORY" "$RUNNER_TEMP/vn-pg-bin"
+          trap 'rm -rf "$keydir" "$BACKUP_DIRECTORY" "$RESTORE_TMP_DIRECTORY" "$RUNNER_TEMP/vn-pg-bin"' EXIT
+          export BACKUP_CERTIFICATE="$keydir/cert.pem" BACKUP_PRIVATE_KEY="$keydir/key.pem"
+          openssl req -x509 -newkey rsa:2048 -keyout "$BACKUP_PRIVATE_KEY" -out "$BACKUP_CERTIFICATE" -days 1 -nodes -subj '/CN=VakeelNow-synthetic-CI'
+          export BACKUP_CERT_SHA256=$(openssl x509 -in "$BACKUP_CERTIFICATE" -noout -fingerprint -sha256 | cut -d= -f2 | tr -d ':')
+          # Run tools from the same PostgreSQL 16 client image. Nothing is uploaded.
+          for command in pg_dump pg_restore psql; do
+            cat > "$RUNNER_TEMP/vn-pg-bin/$command" <<'SH'
+          #!/bin/bash
+          set -euo pipefail
+          exec docker run --rm --network host --user "$(id -u):$(id -g)" \
+            -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD -e PGDATABASE \
+            -v "$RUNNER_TEMP:$RUNNER_TEMP:ro" pgvector/pgvector:pg16 "$(basename "$0")" "$@"
+          SH
+            chmod +x "$RUNNER_TEMP/vn-pg-bin/$command"
+          done
+          export PATH="$RUNNER_TEMP/vn-pg-bin:$PATH"
+          export BACKUP_BUNDLE=$(bash ops/backup/create.sh)
           docker exec "$PG_CONTAINER" createdb -U postgres vakeelnow_restore_test
-          docker exec -i "$PG_CONTAINER" pg_restore --exit-on-error -U postgres -d vakeelnow_restore_test < "$RUNNER_TEMP/vn-synthetic.dump"
+          PGDATABASE=vakeelnow_restore_test bash ops/backup/restore-drill.sh
+          # Second restore must fail closed without overwriting the database.
+          if PGDATABASE=vakeelnow_restore_test bash ops/backup/restore-drill.sh; then exit 1; fi
           for table in assistance_requests counsel_tasks approved_documents document_grants outbox internal_event_receipts; do
             source=$(docker exec "$PG_CONTAINER" psql -U postgres -d vakeelnow_test -Atc "SELECT count(*) FROM $table")
             restored=$(docker exec "$PG_CONTAINER" psql -U postgres -d vakeelnow_restore_test -Atc "SELECT count(*) FROM $table")
             test "$source" = "$restored"
           done
           docker exec "$PG_CONTAINER" dropdb -U postgres vakeelnow_restore_test
-          rm -f "$RUNNER_TEMP/vn-synthetic.dump"
       - name: Validate private ingress configuration
         run: docker run --rm --add-host vakeelnow-api:127.0.0.1 -v "$PWD/ops/nginx/staging.conf:/etc/nginx/nginx.conf:ro" nginx:stable-alpine nginx -t
       - name: Build and verify staging API container
@@ -96,6 +129,28 @@ jobs:
             sleep 2
           done
           docker logs vn-staging-ci
+          exit 1
+      - name: Verify private staging stack and authenticated Prometheus scrape
+        run: |
+          set -euo pipefail
+          export OIDC_ISSUER=https://synthetic.invalid OIDC_AUDIENCE=vakeelnow-test OIDC_JWKS_URI=https://synthetic.invalid/jwks OIDC_ALLOWED_CLIENT_IDS=vn-ci-client
+          secrets="$RUNNER_TEMP/vn-stage-secrets"; mkdir -m 700 "$secrets"
+          export API_DATABASE_SECRET="$secrets/api" WORKER_DATABASE_SECRET="$secrets/worker" METRICS_SECRET="$secrets/metrics"
+          printf '%s' 'postgresql://vn_test_api:ephemeral-ci-only@host.docker.internal:5432/vakeelnow_test' > "$API_DATABASE_SECRET"
+          printf '%s' 'postgresql://vn_test_worker:ephemeral-worker-only@host.docker.internal:5432/vakeelnow_test' > "$WORKER_DATABASE_SECRET"
+          printf '%s' 'synthetic-ci-metrics-token-0000000000000000' > "$METRICS_SECRET"
+          chmod 444 "$secrets"/*
+          compose() { docker compose -p vn-ci-stage -f ops/staging/compose.yaml "$@"; }
+          trap 'compose logs --no-color; compose down -v; rm -rf "$secrets"' EXIT
+          compose config --quiet
+          compose up --build -d --wait --wait-timeout 150
+          compose exec -T prometheus promtool check config /etc/prometheus/prometheus.yml
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/internal/metrics)" = 404
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/v1/requests)" = 401
+          for attempt in $(seq 1 12); do
+            if curl -fsSG 'http://127.0.0.1:19090/api/v1/query' --data-urlencode 'query=up{job="vakeelnow-api"}' | jq -e '.data.result | length >= 1 and all(.[]; .value[1] == "1")'; then exit 0; fi
+            sleep 5
+          done
           exit 1
       - if: always()
         run: docker rm -f vn-staging-ci 2>/dev/null || true

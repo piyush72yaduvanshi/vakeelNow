@@ -1,11 +1,12 @@
 import pg from 'pg';
-import { env,required,max,maxWaiting,vectorRetrieval,issuer,audience,jwksUri,allowedClientIds } from './config/environment.mjs';
+import {readSecret,requireSecret} from './config/secrets.mjs';
+import { env,max,maxWaiting,vectorRetrieval,issuer,audience,jwksUri,allowedClientIds } from './config/environment.mjs';
 import { createOidcAuthenticator } from './middleware/oidc-auth.mjs';
 import { createStagingApp } from './app.mjs';
 import {createSemanticProvider} from './module/tenant/assistant/semantic-provider.mjs';
-const semanticProvider=env.EXTERNAL_SYNTHETIC_AI==='true' ? createSemanticProvider({apiKey:required('OPENAI_API_KEY'),model:env.OPENAI_CHAT_MODEL||'gpt-4.1-mini'}) : null;
+const semanticProvider=env.EXTERNAL_SYNTHETIC_AI==='true' ? createSemanticProvider({apiKey:requireSecret('OPENAI_API_KEY'),model:env.OPENAI_CHAT_MODEL||'gpt-4.1-mini'}) : null;
 if(semanticProvider&&env.APPROVE_EXTERNAL_SYNTHETIC_PROCESSING!=='true')throw Error('Explicit synthetic processing approval required.');
-const pool=new pg.Pool({connectionString:required('DATABASE_URL'),max,connectionTimeoutMillis:2000,idleTimeoutMillis:30000});
-const app=createStagingApp({pool,authenticate:createOidcAuthenticator({issuer,audience,jwksUri,allowedClientIds}),logLevel:env.LOG_LEVEL||'info',maxWaiting,vectorRetrieval,semanticProvider,semanticDailyLimit:Number(env.AI_DAILY_LIMIT||100),metricsToken:env.METRICS_TOKEN||null});
+const pool=new pg.Pool({connectionString:requireSecret('DATABASE_URL'),max,connectionTimeoutMillis:2000,idleTimeoutMillis:30000});
+const app=createStagingApp({pool,authenticate:createOidcAuthenticator({issuer,audience,jwksUri,allowedClientIds}),logLevel:env.LOG_LEVEL||'info',maxWaiting,vectorRetrieval,semanticProvider,semanticDailyLimit:Number(env.AI_DAILY_LIMIT||100),metricsToken:readSecret('METRICS_TOKEN')});
 for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>app.close().catch(()=>process.exitCode=1));
 await app.listen({host:env.HOST||'127.0.0.1',port:Number(env.PORT||3001)});
