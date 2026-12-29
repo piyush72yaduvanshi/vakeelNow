@@ -16,3 +16,13 @@ groups:
         for: 5m
         labels: { severity: warning }
         annotations: { summary: "Staging API p95 exceeds 350ms" }
+      - alert: VakeelNowRateLimitSaturation
+        expr: sum(rate(vn_http_rate_limited_total[5m])) / clamp_min(sum(rate(vn_http_responses_total[5m])), 0.001) > 0.10
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "Staging API 429 ratio exceeds 10%" }
+      - alert: VakeelNowUnavailable
+        expr: sum(rate(vn_http_unavailable_total[5m])) / clamp_min(sum(rate(vn_http_responses_total[5m])), 0.001) > 0.01
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "Staging API 503 ratio exceeds 1%" }

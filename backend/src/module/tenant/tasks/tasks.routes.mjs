@@ -1,7 +1,7 @@
 import {UUID,requireCondition} from '../requests/requests.domain.mjs';
 import {taskPriorities,taskStatuses} from './tasks.domain.mjs';
 const object=(properties,required)=>({type:'object',additionalProperties:false,properties,required});
-const id={type:'string',pattern:UUID.source};
+const id={type:'string',pattern:UUID.source.replaceAll('a-f','a-fA-F')};
 const create=object({id,matterId:id,title:{type:'string',minLength:3,maxLength:120},priority:{enum:taskPriorities},dueDate:{type:['string','null'],maxLength:10},syntheticOnly:{const:true}},['id','matterId','title','priority','syntheticOnly']);
 const move=object({status:{enum:taskStatuses},version:{type:'integer',minimum:1}},['status','version']);
 export function registerTaskRoutes(app,repo,authenticate){

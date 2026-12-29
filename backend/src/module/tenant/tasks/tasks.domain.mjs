@@ -10,7 +10,7 @@ export function normalizeTask(input,matterIdPattern=UUID){
   requireCondition(input.syntheticOnly===true,400,'SYNTHETIC_ONLY','Confirm fictional data only.');
   const dueDate=input.dueDate??null;
   requireCondition(dueDate===null||(typeof dueDate==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(dueDate)&&!Number.isNaN(Date.parse(dueDate))&&new Date(dueDate).toISOString().slice(0,10)===dueDate),400,'INVALID_DATE','Use a valid due date.');
-  return {id:input.id,matterId:input.matterId,title:input.title.trim(),priority:input.priority,dueDate,syntheticOnly:true};
+  return {id:matterIdPattern===UUID?input.id.toLowerCase():input.id,matterId:matterIdPattern===UUID?input.matterId.toLowerCase():input.matterId,title:input.title.trim(),priority:input.priority,dueDate,syntheticOnly:true};
 }
 export function nextTaskStatus(row,input){
   requireCondition(Number.isInteger(input.version)&&input.version===row.version,409,'STALE_VERSION','Refresh the board before changing this task.');

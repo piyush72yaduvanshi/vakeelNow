@@ -6,6 +6,7 @@ import pg from 'pg';
 import {generateKeyPair,exportJWK,createLocalJWKSet,SignJWT} from 'jose';
 import {featureVector,vectorLiteral} from '../../src/module/tenant/documents/embedding.mjs';
 import {createStagingApp} from '../../src/app.mjs';
+import {deliverBatch,verifyWorkerRole} from '../../src/module/operations/outbox/outbox.repository.mjs';
 import {createOidcAuthenticator} from '../../src/middleware/oidc-auth.mjs';
 const url=process.env.TEST_DATABASE_URL;
 if(process.env.ALLOW_DISPOSABLE_DATABASE!=='true'||!url)throw Error('Dedicated disposable database explicitly required.');
@@ -23,6 +24,7 @@ test('real PostgreSQL migration, limited role, JWT, RLS, retries, lifecycle and 
  await admin.query(readFileSync(new URL('../../migrations/0002_membership_boundary.sql',import.meta.url),'utf8'));
  await admin.query(readFileSync(new URL('../../migrations/0003_counsel_tasks.sql',import.meta.url),'utf8'));
  await admin.query(readFileSync(new URL('../../migrations/0004_document_boundary.sql',import.meta.url),'utf8'));
+ await admin.query(readFileSync(new URL('../../migrations/0005_internal_event_delivery.sql',import.meta.url),'utf8'));
  if(vectorRetrieval){await admin.query(readFileSync(new URL('../../vector_migrations/0001_pgvector.sql',import.meta.url),'utf8'));await admin.query(readFileSync(new URL('../../vector_migrations/0002_semantic.sql',import.meta.url),'utf8'));}
  await admin.query("CREATE ROLE vn_test_api LOGIN PASSWORD 'ephemeral-ci-only' NOSUPERUSER NOBYPASSRLS");
  await admin.query(`GRANT USAGE ON SCHEMA public TO vn_test_api;
@@ -42,9 +44,9 @@ test('real PostgreSQL migration, limited role, JWT, RLS, retries, lifecycle and 
  const appUrl=new URL(url);appUrl.username='vn_test_api';appUrl.password='ephemeral-ci-only';
  const pool=new pg.Pool({connectionString:appUrl.href,max:8});
  const {privateKey,publicKey}=await generateKeyPair('RS256');const jwk=await exportJWK(publicKey);jwk.kid='ci-key';
- const authenticate=createOidcAuthenticator({issuer,audience,resolveKey:createLocalJWKSet({keys:[jwk]})});
+ const authenticate=createOidcAuthenticator({issuer,audience,allowedClientIds:['vn-ci-client'],resolveKey:createLocalJWKSet({keys:[jwk]})});
  const app=createStagingApp({pool,authenticate,logLevel:'silent',assistantLimit:12,maxWaiting:128,vectorRetrieval});t.after(()=>app.close());
- const token=async(subject,aud=audience)=>new SignJWT({}).setProtectedHeader({alg:'RS256',kid:'ci-key'}).setIssuer(issuer).setAudience(aud).setSubject(subject).setIssuedAt().setExpirationTime('5m').sign(privateKey);
+ const token=async(subject,aud=audience)=>new SignJWT({client_id:'vn-ci-client',jti:'ci-'+subject}).setProtectedHeader({alg:'RS256',kid:'ci-key',typ:'at+jwt'}).setIssuer(issuer).setAudience(aud).setSubject(subject).setIssuedAt().setExpirationTime('5m').sign(privateKey);
  const tokens={};for(const s of Object.keys(ids))tokens[s]=await token(s);
  const request=(method,url,role='client',body,headers={})=>app.inject({method,url,headers:{authorization:'Bearer '+tokens[role],'x-office-id':role==='other'?other:office,...headers},...(body===undefined?{}:{payload:body})});
  assert.equal((await app.inject({method:'GET',url:'/health/ready'})).statusCode,200);
@@ -74,13 +76,20 @@ test('real PostgreSQL migration, limited role, JWT, RLS, retries, lifecycle and 
  assert.equal((await request('POST','/v1/tasks','client',task)).statusCode,403);
  assert.equal((await request('POST','/v1/tasks','operator',task)).statusCode,403);
  assert.equal((await request('POST','/v1/tasks','advocate',{...task,matterId:other})).statusCode,404);
- const creates=await Promise.all(Array.from({length:4},()=>request('POST','/v1/tasks','advocate',task)));
- assert.equal(creates.filter(r=>r.statusCode===201).length,1);
- assert.equal(creates.filter(r=>r.statusCode===200).length,3,JSON.stringify(creates.map(r=>({status:r.statusCode,body:r.json()}))));
- assert.equal((await request('GET','/v1/tasks','advocate')).json().tasks[0].id,taskId);
+ const replayApp=createStagingApp({pool:new pg.Pool({connectionString:appUrl.href,max:4}),authenticate,logLevel:'silent'});t.after(()=>replayApp.close());
+ const replayTask=(body,i=0)=>(i%2?replayApp:app).inject({method:'POST',url:'/v1/tasks',headers:{authorization:'Bearer '+tokens.advocate,'x-office-id':office},payload:body});
+ for(let round=0;round<12;round++){
+  const body=round===0?task:{...task,id:'00000000-0000-4000-8000-'+(1000+round).toString(16).padStart(12,'0'),dueDate:round%2?null:task.dueDate};
+  const creates=await Promise.all(Array.from({length:8},(_,i)=>replayTask(i%2?{...body,id:body.id.toUpperCase(),matterId:body.matterId.toUpperCase()}:body,i)));
+  assert.deepEqual(creates.map(r=>r.statusCode).sort(),[200,200,200,200,200,200,200,201],JSON.stringify(creates.map(r=>({status:r.statusCode,body:r.json()}))));
+  assert.ok(creates.every(r=>r.json().task.id===body.id));
+  assert.equal((await replayTask({...body,title:'Conflicting fictional title'})).statusCode,409);
+ }
+
+ assert.ok((await request('GET','/v1/tasks','advocate')).json().tasks.some(task=>task.id===taskId));
  const move=()=>request('POST','/v1/tasks/'+taskId+'/transitions','advocate',{version:1,status:'in_progress'});
  assert.deepEqual((await Promise.all([move(),move()])).map(r=>r.statusCode).sort(),[200,409]);
- assert.equal((await admin.query('SELECT count(*)::int n FROM counsel_task_events')).rows[0].n,2);
+ assert.equal((await admin.query('SELECT count(*)::int n FROM counsel_task_events')).rows[0].n,13);
  assert.equal((await pool.query('SELECT count(*)::int n FROM counsel_tasks')).rows[0].n,0);
  const ask=(role,question)=>request('POST','/v1/assistant/query',role,{question,syntheticOnly:true});
  assert.equal((await ask('advocate','task board priority')).json().abstained,false);
@@ -142,6 +151,26 @@ test('real PostgreSQL migration, limited role, JWT, RLS, retries, lifecycle and 
 
  assert.equal((await admin.query('SELECT count(*)::int n FROM request_events')).rows[0].n,4);
  assert.equal((await admin.query('SELECT count(*)::int n FROM outbox')).rows[0].n,4);
+ // Separate restricted worker credentials; two consumers exercise SKIP LOCKED and atomic delivery.
+ await admin.query("CREATE ROLE vn_test_worker LOGIN PASSWORD 'ephemeral-worker-only' NOSUPERUSER NOBYPASSRLS; GRANT vn_outbox_consumer TO vn_test_worker");
+ const workerUrl=new URL(url);workerUrl.username='vn_test_worker';workerUrl.password='ephemeral-worker-only';
+ const worker=new pg.Pool({connectionString:workerUrl.href,max:4});t.after(()=>worker.end());
+ await verifyWorkerRole(worker);
+ await assert.rejects(verifyWorkerRole(pool),/restricted outbox identity/);
+ await assert.rejects(worker.query('SELECT * FROM assistance_requests'),e=>e.code==='42501');
+ await assert.rejects(pool.query('SELECT * FROM internal_event_receipts'),e=>e.code==='42501');
+ // Inject a receipt failure and verify markers are not committed, then retry the batch.
+ await admin.query("CREATE FUNCTION public.vn_test_fail_receipt() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic failure'; END $$; CREATE TRIGGER vn_test_fail_receipt BEFORE INSERT ON internal_event_receipts FOR EACH ROW EXECUTE FUNCTION public.vn_test_fail_receipt()");
+ await assert.rejects(deliverBatch(worker,2));
+ assert.equal((await admin.query('SELECT count(*)::int n FROM outbox WHERE published_at IS NOT NULL')).rows[0].n,0);
+ assert.equal((await admin.query('SELECT count(*)::int n FROM internal_event_receipts')).rows[0].n,0);
+ await admin.query('DROP TRIGGER vn_test_fail_receipt ON internal_event_receipts; DROP FUNCTION public.vn_test_fail_receipt()');
+ const delivered=await Promise.all([deliverBatch(worker,2),deliverBatch(worker,2),deliverBatch(worker,2)]);
+ assert.equal(delivered.reduce((a,b)=>a+b,0),4);
+ assert.equal(await deliverBatch(worker),0);
+ assert.equal((await admin.query('SELECT count(*)::int n FROM internal_event_receipts')).rows[0].n,4);
+ assert.equal((await admin.query('SELECT count(*)::int n FROM outbox WHERE published_at IS NOT NULL AND attempts=1')).rows[0].n,4);
+
  assert.equal((await pool.query('SELECT count(*)::int n FROM assistance_requests')).rows[0].n,0,'RLS blocks queries without scope');
  await assert.rejects(pool.query('UPDATE memberships SET active=false'),e=>e.code==='42501');
  if(process.env.RUN_LOCAL_CAPACITY_SMOKE==='true'){

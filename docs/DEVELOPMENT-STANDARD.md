@@ -16,6 +16,7 @@ backend/
         requests/            Request, transitions, messages and documents
         support/             Support routes
         admin/               Operations and verification routes
+      operations/outbox/     Restricted internal event delivery
       tenant/requests/       Staging routes, domain rules, repository
       tenant/tasks/          Assigned-counsel task workflow
       tenant/assistant/      Approved role-filtered guidance
@@ -25,6 +26,7 @@ backend/
     validators/              Staging JSON schemas
     demo.mjs                 Local SQLite bootstrap
     server.mjs               Staging Fastify bootstrap
+    worker.mjs               Separate synthetic internal event worker
   tests/demo/
   tests/production/
 frontend/
