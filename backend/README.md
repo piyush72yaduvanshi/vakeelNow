@@ -20,7 +20,7 @@ This is the new Fastify/PostgreSQL implementation, separate from the tested SQLi
 ## Local staging setup (requires external dependencies)
 Run the commands in this directory (backend/).
 
-1. Use a dedicated staging PostgreSQL instance and separate migration/application roles; apply migrations/0001_core.sql through migrations/0007_matter_messages.sql in order (0005–0006 need role-creation privileges) with the migration role. Grant the non-owner application role only required table operations; do not grant superuser or BYPASSRLS. Configure TLS and ensure privileges are reviewed before staging.
+1. Use a dedicated staging PostgreSQL instance and separate migration/application roles; apply migrations/0001_core.sql through migrations/0008_support.sql in order (0005–0006 need role-creation privileges) with the migration role. Grant the non-owner application role only required table operations; do not grant superuser or BYPASSRLS. Configure TLS and ensure privileges are reviewed before staging.
 2. Provision fictional office, OIDC identity and membership records through a controlled admin process. No public registration or actual legal records are included.
 3. Install dependencies (Node 24+): npm ci. Lockfile is committed. Real PostgreSQL 16.16 and signed-local-JWT integration passed; an external OIDC provider remains unverified. See tests/integration/postgres.test.mjs for disposable role grants.
 4. Copy .env.example into a private local .env, fill valid staging values, and run node --env-file=.env src/server.mjs.
@@ -56,3 +56,12 @@ See [private staging operations](../docs/STAGING-OPERATIONS.md) for source-level
 - POST /v1/requests/:id/messages — body: {id (UUID), body (1–1000 characters), syntheticOnly:true}. Client-supplied UUID supports exact retry after uncertain network outcomes. New writes are allowed only for proposed/confirmed matters; closed matters allow historical reads and exact retry. No attachments, push, or external delivery.
 - Migration 0007 requires the API role to receive SELECT, INSERT only on matter_messages; no UPDATE, DELETE or TRUNCATE. Readiness fails closed if missing or overprivileged. Forced RLS denies other-office/nonparticipant reads and writes. Existing per-actor shared database budget applies to reads/new writes/replays (60/minute; unsuccessful transactions roll back).
 - No demo client cutover is included; /api remains independent. Never use these endpoints with real data.
+
+## Synthetic support and operator audit (migration 0008)
+
+- GET /v1/support/tickets?status=all&limit=25&cursor=...: requester sees own tickets, operator sees office queue. Pending counsel can raise account/support concerns. Open/resolved filtering and bounded keyset pagination.
+- POST /v1/support/tickets: {id (UUID), category (account/privacy/technical/accessibility/feedback), body (5–600 characters), syntheticOnly:true}. Exact retries are idempotent; conflicting payloads return 409.
+- POST /v1/support/tickets/:id/resolve: operator only, {response (3–600 characters), syntheticOnly:true}. One immutable resolution, exact same-operator retry allowed. No matter links, attachments, user identity proofs, notifications or actual case content.
+- GET /v1/admin/requests/:id/audit?limit=25: operator-only request event kind, version and timestamp. No private summary, scope or actor ID. Read bounded by office and request.
+- Apply migration 0008 before deploying; grant API login SELECT, INSERT on support_tickets and support_resolutions, and column-level SELECT(office_id,request_id,kind,request_version,created_at) on request_events. Retain existing INSERT grant on request_events. Do not give full-table SELECT on request_events or UPDATE/DELETE/TRUNCATE on any of these audit/support tables. Readiness verifies schema/RLS and key grants.
+- Support and operator audit share a 60/min actor budget. No new external delivery. These are private synthetic endpoints, not connected to the demo /api UI or actual login provider.

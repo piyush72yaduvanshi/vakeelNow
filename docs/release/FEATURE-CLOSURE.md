@@ -10,7 +10,7 @@ Scope: owner-only fictional demo, plus separate private synthetic staging. A wor
 | Documents | Synthetic text in demo | Curated approved excerpts, actor grants and retrieval | Secure upload/quarantine, lifecycle, access review, real-data approval |
 | Counsel workboard | Demo workboard | Assigned-counsel task workflow with version checks | Client cutover and operational QA |
 | AI assistant | Grounded fictional guidance | ACL-filtered local retrieval, opt-in semantic provider adapter | Live provider, egress review, evaluation, consent and independent review |
-| Admin review and support | Demo workflows | Operator matter metadata only | Admin/support APIs, scoped audit/search and lifecycle, client cutover |
+| Admin review and support | Demo workflows | Office-scoped ticket queue, immutable resolution and request audit metadata | Admin verification and account lifecycle, client cutover, retention and external delivery |
 | Web/PWA | Responsive local and owner-only hosted demo | API separate from demo | Approved private staging client integration, production domain/TLS and deployment |
 | Android/iOS | Offline Flutter demo; Android debug; prior iOS simulator | No live OIDC app cutover | Physical device tests, signed builds, store approval |
 | Observability, backup, event delivery | Local developer utilities | Private Compose, Prometheus, broker adapter, encrypted restore | Deployed metrics, on-call, recurring backups, disaster recovery, HA and delivery consumers |
@@ -29,3 +29,7 @@ Do not expose seeded login credentials, the private preview or a synthetic stagi
 ## Migration 0007 local evidence
 
 40/40 existing source/demo/hosted/domain/provider mock regressions passed; expanded disposable PostgreSQL 16.16 integration suite passed. It exercises concurrent duplicate sends, differing-content conflicts, assigned-participant history, pagination, closed-matter retry/new-send behavior, other-office and same-office nonparticipant denial, pending counsel denial, and a direct RLS sender-spoof attempt. Local run did not include pgvector or RabbitMQ; new commit CI must verify those and the migration's restore behavior. Fastify emitted a deprecation warning for an existing logging option; plan the replacement before a major-version upgrade.
+
+## Migration 0008 local evidence
+
+Private fictional support/operations endpoints added. The expanded disposable PostgreSQL integration passed with eight concurrent ticket creates and eight concurrent resolution attempts, exact retry and conflicting-payload behavior, requester and tenant isolation, direct RLS spoof denial, immutable ticket permissions, and operator-only request audit metadata with column-level identity protection. No live provider, hosting, signed releases, distributed load or independent legal/security clearance established. The existing separate demo clients are unchanged.

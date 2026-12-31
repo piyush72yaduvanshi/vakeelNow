@@ -58,3 +58,7 @@ CI 52531611735: regression, Docker, browser, Android debug and iOS simulator pas
 
 ## 31 Dec feature closure
 Baseline CI 52576004628: checks, Android debug, browser, Docker runtime and PostgreSQL integration passed (including private Prometheus, pgvector, broker and restore); iOS simulator job cancelled. See release/FEATURE-CLOSURE.md for remaining functional and operational gaps. Migration 0007 adds assigned-participant synthetic communications and a role-aware identity endpoint; client cutover remains pending. New integration and backup assertions require new CI evidence.
+
+## 31 Dec support and audit cycle
+
+Migration 0008 implements immutable synthetic support tickets/resolutions, role-scoped queue and operator-only request audit metadata, with RLS, actor rate budget, restricted grants and integration tests. Real PostgreSQL integration passed locally; new CI required for pgvector, backup/restore, native builds and runtime. No real legal data or public release.

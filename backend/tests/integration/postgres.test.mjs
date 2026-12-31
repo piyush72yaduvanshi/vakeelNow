@@ -30,17 +30,19 @@ test('real PostgreSQL migration, limited role, JWT, RLS, retries, lifecycle and 
  await admin.query(readFileSync(new URL('../../migrations/0005_internal_event_delivery.sql',import.meta.url),'utf8'));
  await admin.query(readFileSync(new URL('../../migrations/0006_broker_dispatch.sql',import.meta.url),'utf8'));
  await admin.query(readFileSync(new URL('../../migrations/0007_matter_messages.sql',import.meta.url),'utf8'));
+ await admin.query(readFileSync(new URL('../../migrations/0008_support.sql',import.meta.url),'utf8'));
  if(vectorRetrieval){await admin.query(readFileSync(new URL('../../vector_migrations/0001_pgvector.sql',import.meta.url),'utf8'));await admin.query(readFileSync(new URL('../../vector_migrations/0002_semantic.sql',import.meta.url),'utf8'));}
  await admin.query("CREATE ROLE vn_test_api LOGIN PASSWORD 'ephemeral-ci-only' NOSUPERUSER NOBYPASSRLS");
  await admin.query(`GRANT USAGE ON SCHEMA public TO vn_test_api;
  GRANT EXECUTE ON FUNCTION public.resolve_request_actor(text,text,uuid) TO vn_test_api;
  GRANT SELECT,INSERT,UPDATE ON assistance_requests,request_idempotency TO vn_test_api;
  GRANT SELECT,INSERT,UPDATE ON counsel_tasks TO vn_test_api;
- GRANT SELECT,INSERT ON matter_messages TO vn_test_api;
+ GRANT SELECT,INSERT ON matter_messages,support_tickets,support_resolutions TO vn_test_api;
  GRANT INSERT ON counsel_task_events TO vn_test_api;
  GRANT SELECT ON approved_documents,document_grants TO vn_test_api;
  GRANT SELECT,INSERT,UPDATE ON actor_rate_limits TO vn_test_api;
  GRANT INSERT ON request_events,outbox TO vn_test_api;
+ GRANT SELECT(office_id,request_id,kind,request_version,created_at) ON request_events TO vn_test_api;
  GRANT USAGE ON SEQUENCE request_events_id_seq TO vn_test_api;`);
  await admin.query('INSERT INTO offices(id,name) VALUES($1,$2),($3,$4)',[office,'Fictional Office A',other,'Fictional Office B']);
  for(const [subject,id] of Object.entries(ids)){
@@ -71,11 +73,47 @@ test('real PostgreSQL migration, limited role, JWT, RLS, retries, lifecycle and 
  assert.equal((await request('GET','/v1/requests/'+id,'other')).statusCode,404);
  const meta=(await request('GET','/v1/requests','operator')).json().requests[0];assert.ok(meta&&!('summary'in meta));
  assert.equal((await request('GET','/v1/requests/'+id,'operator')).statusCode,404);
- const who=await request('GET','/v1/me','client');assert.equal(who.statusCode,200);assert.deepEqual(who.json().capabilities,{requests:true,createRequest:true,workboard:false,documents:true,assistant:true,messages:true});
+ const who=await request('GET','/v1/me','client');assert.equal(who.statusCode,200);assert.deepEqual(who.json().capabilities,{requests:true,createRequest:true,workboard:false,documents:true,assistant:true,messages:true,support:true,resolveSupport:false});
  assert.equal((await request('GET','/v1/me','other',undefined,{'x-office-id':office})).statusCode,403);
  const messagePath='/v1/requests/'+id+'/messages';
  const message={id:'00000000-0000-4000-8000-000000000088',body:'Fictional appointment update.',syntheticOnly:true};
  assert.equal((await request('POST',messagePath,'client',message)).statusCode,404);
+ // Support is independently scoped; operators never receive matter IDs or private matter text.
+ const supportPath='/v1/support/tickets';
+ const ticketId='00000000-0000-4000-8000-000000000300';
+ const ticketData={id:ticketId,category:'privacy',body:'Fictional privacy concern.',syntheticOnly:true};
+ assert.equal((await request('POST',supportPath,'operator',ticketData)).statusCode,403);
+ assert.equal((await request('POST',supportPath,'client',{...ticketData,syntheticOnly:false})).statusCode,400);
+ const supportCreates=await Promise.all(Array.from({length:8},()=>request('POST',supportPath,'client',ticketData)));
+ assert.deepEqual(supportCreates.map(r=>r.statusCode).sort(),[200,200,200,200,200,200,200,201],JSON.stringify(supportCreates.map(r=>r.json())));
+ assert.equal((await request('POST',supportPath,'client',{...ticketData,body:'Different fictional concern.'})).statusCode,409);
+ assert.equal((await request('POST',supportPath,'peer',ticketData)).statusCode,409);
+ assert.equal((await request('GET',supportPath,'peer')).json().tickets.length,0);
+ assert.equal((await request('GET',supportPath,'other')).json().tickets.length,0);
+ const supportQueue=await request('GET',supportPath+'?status=open','operator');
+ assert.equal(supportQueue.json().tickets.length,1);
+ assert.equal('matter_id' in supportQueue.json().tickets[0],false);
+ const resolvePath=supportPath+'/'+ticketId+'/resolve',resolution={response:'Fictional concern resolved.',syntheticOnly:true};
+ assert.equal((await request('POST',resolvePath,'client',resolution)).statusCode,403);
+ const resolutions=await Promise.all(Array.from({length:8},()=>request('POST',resolvePath,'operator',resolution)));
+ assert.ok(resolutions.every(r=>r.statusCode===200),JSON.stringify(resolutions.map(r=>r.json())));
+ assert.equal(resolutions.filter(r=>!r.json().replayed).length,1);
+ assert.equal((await request('POST',resolvePath,'operator',{...resolution,response:'Different resolution.'})).statusCode,409);
+ assert.equal((await request('GET',supportPath+'?status=open','operator')).json().tickets.length,0);
+ assert.equal((await request('GET',supportPath+'?status=resolved','client')).json().tickets[0].response,resolution.response);
+ assert.equal((await request('GET',supportPath+'?status=resolved','peer')).json().tickets.length,0);
+ assert.equal((await pool.query('SELECT count(*)::int n FROM support_tickets')).rows[0].n,0);
+ assert.equal((await pool.query('SELECT count(*)::int n FROM support_resolutions')).rows[0].n,0);
+ assert.equal((await admin.query('SELECT count(*)::int n FROM support_resolutions')).rows[0].n,1);
+ const supportScoped=await pool.connect();
+ try{
+  await supportScoped.query('BEGIN');
+  await supportScoped.query("SELECT set_config('vakeelnow.office_id',$1,true),set_config('vakeelnow.actor_id',$2,true),set_config('vakeelnow.actor_role','client',true)",[office,ids.peer]);
+  assert.equal((await supportScoped.query('SELECT count(*)::int n FROM support_tickets')).rows[0].n,0);
+  assert.equal((await supportScoped.query('SELECT count(*)::int n FROM support_resolutions')).rows[0].n,0);
+  await assert.rejects(supportScoped.query('INSERT INTO support_tickets(office_id,id,requester_id,category,body) VALUES($1,$2,$3,$4,$5)',[office,'00000000-0000-4000-8000-000000000301',ids.client,'technical','Fictional spoof']),e=>e.code==='42501');
+ }finally{await supportScoped.query('ROLLBACK');supportScoped.release()}
+ await assert.rejects(pool.query("UPDATE support_tickets SET body='changed'"),e=>e.code==='42501');
  const transition=(role,body)=>request('POST','/v1/requests/'+id+'/transitions',role,body);
  const propose={status:'proposed',version:1,reviewed:true,scope:'Review fictional documents.'};
  const transitions=await Promise.all([transition('advocate',propose),transition('advocate',propose)]);
@@ -186,6 +224,16 @@ test('real PostgreSQL migration, limited role, JWT, RLS, retries, lifecycle and 
  }finally{held.release();(await queued).release();}
 
  assert.equal((await admin.query('SELECT count(*)::int n FROM request_events')).rows[0].n,4);
+ const auditPath='/v1/admin/requests/'+id+'/audit';
+ const auditResult=await request('GET',auditPath,'operator');assert.equal(auditResult.statusCode,200);
+ assert.deepEqual(auditResult.json().events.map(e=>e.kind),['completed','confirmed','proposed','submitted']);
+ assert.ok(auditResult.json().events.every(e=>!('actor_id' in e)&&!('summary' in e)));
+ assert.equal((await request('GET',auditPath,'client')).statusCode,403);
+ assert.equal((await request('GET',auditPath,'advocate')).statusCode,403);
+ assert.equal((await request('GET','/v1/admin/requests/'+other+'/audit','operator')).statusCode,404);
+ await assert.rejects(pool.query('SELECT actor_id FROM request_events'),e=>e.code==='42501');
+ assert.equal((await pool.query('SELECT count(*)::int n FROM request_events')).rows[0].n,0);
+
  assert.equal((await admin.query('SELECT count(*)::int n FROM outbox')).rows[0].n,4);
  // Separate restricted worker credentials; two consumers exercise SKIP LOCKED and atomic delivery.
  await admin.query("CREATE ROLE vn_test_worker LOGIN PASSWORD 'ephemeral-worker-only' NOSUPERUSER NOBYPASSRLS; GRANT vn_outbox_consumer TO vn_test_worker");

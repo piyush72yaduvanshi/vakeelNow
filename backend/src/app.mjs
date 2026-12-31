@@ -9,6 +9,8 @@ import {DocumentRepository} from './module/tenant/documents/documents.repository
 import {registerDocumentRoutes} from './module/tenant/documents/documents.routes.mjs';
 import {MessageRepository} from './module/tenant/messages/messages.repository.mjs';
 import {registerMessageRoutes} from './module/tenant/messages/messages.routes.mjs';
+import {SupportRepository} from './module/tenant/support/support.repository.mjs';
+import {registerSupportRoutes} from './module/tenant/support/support.routes.mjs';
 import {registerMetrics} from './middleware/metrics.mjs';
 import {createSemanticService} from './module/tenant/assistant/semantic.service.mjs';
 export function createStagingApp({pool,authenticate,logLevel='info',maxWaiting=64,assistantLimit=30,documentLimit=60,vectorRetrieval=false,semanticProvider=null,semanticDailyLimit=100,semanticMaxInFlight=4,metricsToken=null}){
@@ -37,7 +39,12 @@ app.get('/health/ready',async(_,reply)=>{
       AND has_table_privilege(current_user,to_regclass('public.matter_messages'),'SELECT')
       AND has_table_privilege(current_user,to_regclass('public.matter_messages'),'INSERT')
       AND NOT has_table_privilege(current_user,to_regclass('public.matter_messages'),'UPDATE,DELETE,TRUNCATE')
-      AND (SELECT count(*)=4 AND bool_and(c.relrowsecurity AND c.relforcerowsecurity) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname IN ('approved_documents','document_grants','actor_rate_limits','matter_messages'))
+      AND (SELECT count(*)=2 AND bool_and(has_table_privilege(current_user,c.oid,'SELECT') AND has_table_privilege(current_user,c.oid,'INSERT') AND NOT has_table_privilege(current_user,c.oid,'UPDATE,DELETE,TRUNCATE'))
+       FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname IN ('support_tickets','support_resolutions'))
+      AND has_column_privilege(current_user,to_regclass('public.request_events'),'kind','SELECT')
+      AND NOT has_column_privilege(current_user,to_regclass('public.request_events'),'actor_id','SELECT')
+      AND NOT has_table_privilege(current_user,to_regclass('public.request_events'),'UPDATE,DELETE,TRUNCATE')
+      AND (SELECT count(*)=7 AND bool_and(c.relrowsecurity AND c.relforcerowsecurity) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname IN ('approved_documents','document_grants','actor_rate_limits','matter_messages','support_tickets','support_resolutions','request_events'))
       AND has_table_privilege(current_user,to_regclass('public.approved_documents'),'SELECT')
       AND has_table_privilege(current_user,to_regclass('public.document_grants'),'SELECT')
       AND NOT has_table_privilege(current_user,to_regclass('public.approved_documents'),'INSERT,UPDATE,DELETE,TRUNCATE')
@@ -55,10 +62,11 @@ app.get('/v1/me',{preHandler:authenticate},req=>repo.transaction(req.identity,re
  capabilities:{requests:actor.role!=='advocate'||actor.verified,createRequest:actor.role==='client',
   workboard:actor.role==='advocate'&&actor.verified,documents:actor.role==='client'||(actor.role==='advocate'&&actor.verified),
   assistant:actor.role!=='advocate'||actor.verified,
-  messages:actor.role==='client'||(actor.role==='advocate'&&actor.verified)}
+  messages:actor.role==='client'||(actor.role==='advocate'&&actor.verified),support:true,resolveSupport:actor.role==='operator'}
 })));
 registerRequestRoutes(app,repo,authenticate);
 registerMessageRoutes(app,new MessageRepository(repo),authenticate);
+registerSupportRoutes(app,new SupportRepository(repo),authenticate);
 registerTaskRoutes(app,new TaskRepository(repo),authenticate);
 registerDocumentRoutes(app,documents,authenticate);
 const semanticService=semanticProvider?createSemanticService({repo,documents,provider:semanticProvider,dailyLimit:semanticDailyLimit,maxInFlight:semanticMaxInFlight,assistantLimit}):null;

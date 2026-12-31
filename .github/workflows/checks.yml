@@ -110,7 +110,7 @@ jobs:
           PGDATABASE=vakeelnow_restore_test bash ops/backup/restore-drill.sh
           # Second restore must fail closed without overwriting the database.
           if PGDATABASE=vakeelnow_restore_test bash ops/backup/restore-drill.sh; then exit 1; fi
-          for table in assistance_requests counsel_tasks matter_messages approved_documents document_grants outbox internal_event_receipts; do
+          for table in assistance_requests counsel_tasks matter_messages support_tickets support_resolutions request_events approved_documents document_grants outbox internal_event_receipts; do
             source=$(docker exec "$PG_CONTAINER" psql -U postgres -d vakeelnow_test -Atc "SELECT count(*) FROM $table")
             restored=$(docker exec "$PG_CONTAINER" psql -U postgres -d vakeelnow_restore_test -Atc "SELECT count(*) FROM $table")
             test "$source" = "$restored"

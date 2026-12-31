@@ -19,7 +19,7 @@ export class RequestRepository {
       requireCondition(access.rowCount===1,403,'OFFICE_ACCESS_DENIED','Office access denied.');
       const a=access.rows[0];
       const actor={userId:a.user_id,role:a.role,officeId,verified:a.advocate_verified};
-      await db.query("SELECT set_config('vakeelnow.office_id',$1,true),set_config('vakeelnow.actor_id',$2,true),set_config('vakeelnow.document_access',$3,true)",[officeId,actor.userId,actor.role==='client'||(actor.role==='advocate'&&actor.verified)?'allowed':'denied']);
+      await db.query("SELECT set_config('vakeelnow.office_id',$1,true),set_config('vakeelnow.actor_id',$2,true),set_config('vakeelnow.document_access',$3,true),set_config('vakeelnow.actor_role',$4,true)",[officeId,actor.userId,actor.role==='client'||(actor.role==='advocate'&&actor.verified)?'allowed':'denied',actor.role]);
       const result=await work(db,actor);
       await db.query('COMMIT');return result;
     }catch(e){
