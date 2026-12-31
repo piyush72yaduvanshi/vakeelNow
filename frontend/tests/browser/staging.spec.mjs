@@ -30,3 +30,48 @@ test('private staging console connects, renders approved documents and clears se
  await expect(page.getByText('Approved fictional passage.')).not.toBeVisible();
  expect(await page.evaluate(()=>[localStorage.length,sessionStorage.length])).toEqual([0,0]);
 });
+
+test('staging advocate can review matter, move assigned task and suspend access explicitly',async({page})=>{
+ const matter='00000000-0000-4000-8000-000000000021',task='00000000-0000-4000-8000-000000000022';
+ let state='submitted',taskState='todo',version=1,taskVersion=1,suspended=false;
+ const requests=[];
+ await page.route('**/staging/**',async r=>{
+  const path=new URL(r.request().url()).pathname;
+  const name=path==='/staging/'?'index.html':path.split('/').at(-1);
+  return r.fulfill({body:readFileSync(new URL('../../staging/'+name,import.meta.url)),contentType:name.endsWith('.js')?'text/javascript':name.endsWith('.css')?'text/css':'text/html'});
+ });
+ await page.route('**/v1/**',async r=>{
+  const path=new URL(r.request().url()).pathname,method=r.request().method(),body=method==='POST'?r.request().postDataJSON():null;
+  requests.push({path,method,body});
+  const row=()=>({id:matter,service:'consultation',status:state,version,advocate_id:state==='submitted'?null:office,summary:'Fictional summary.',scope:'Fictional proposed scope.'});
+  let payload;
+  if(path==='/v1/me')payload={mode:'synthetic-staging',role:'advocate',userId:office,officeId:office,capabilities:{activity:true,requests:true,workboard:true,suspendAccount:true}};
+  else if(path==='/v1/activity')payload={activity:[]};
+  else if(path==='/v1/requests')payload={requests:[row()]};
+  else if(path==='/v1/requests/'+matter)payload={request:row()};
+  else if(path==='/v1/requests/'+matter+'/messages')payload={messages:[]};
+  else if(path==='/v1/requests/'+matter+'/transitions'){expect(body).toEqual({status:'proposed',version:1,scope:'Fictional proposed scope.',reviewed:true});state='proposed';version++;payload={request:row()};}
+  else if(path==='/v1/tasks')payload={tasks:[{id:task,title:'Fictional task',status:taskState,priority:'normal',version:taskVersion}]};
+  else if(path==='/v1/tasks/'+task+'/transitions'){expect(body).toEqual({status:'in_progress',version:1});taskState='in_progress';taskVersion++;payload={};}
+  else if(path==='/v1/account/suspend'){expect(body).toEqual({confirm:true,syntheticOnly:true});suspended=true;payload={status:'suspended'};}
+  else return r.fulfill({status:404,json:{error:{message:'Not found'}}});
+  return r.fulfill({json:payload});
+ });
+ await page.goto('/staging/');await page.getByLabel('Office ID').fill(office);await page.getByLabel('Staging access token').fill('fictional-token');await page.getByRole('button',{name:'Connect',exact:true}).click();
+ await page.getByRole('button',{name:'Matters',exact:true}).click();
+ await page.getByRole('button',{name:'Open matter'}).click();
+ await page.getByLabel('Fictional proposed scope').fill('Fictional proposed scope.');
+ await page.getByLabel('I reviewed suitability and conflicts for this fictional matter').check();
+ await page.getByRole('button',{name:'Propose scope'}).click();
+ await expect(page.getByText('Messages',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Workboard',exact:true}).click();
+ await page.getByRole('button',{name:'Move to in_progress'}).click();
+ await expect(page.getByText('in_progress · normal')).toBeVisible();
+ await page.getByRole('button',{name:'Account',exact:true}).click();
+ expect(suspended).toBe(false);
+ await page.getByLabel('I understand and want to suspend this fictional membership').check();
+ await page.getByRole('button',{name:'Suspend access',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Connect to staging'})).toBeVisible();
+ expect(suspended).toBe(true);
+ expect(requests.filter(r=>r.path==='/v1/account/suspend')).toHaveLength(1);
+});

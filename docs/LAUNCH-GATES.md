@@ -65,3 +65,6 @@ Migration 0008 implements immutable synthetic support tickets/resolutions, role-
 
 ## 31 Dec staging client and activity cycle
 Migration 0009 adds authorized activity and document listing. Private web console and optional Flutter staging client implemented separately from demo clients; short-lived operator-supplied synthetic token, no live OIDC login. Local regression/API mocks 42/42, actual PostgreSQL integration 1/1, desktop/mobile browser tests against mocked staging responses 2/2. New native/ingress/pgvector/broker CI required. Account lifecycle, full mutation parity, real upload and retention, external delivery, live provider verification, deployment/100k soak, signed releases and independent review remain pending.
+
+## 31 Dec access and workflow cycle
+Prior run 52892078907: checks, browser, Docker, Android and iOS jobs passed. PostgreSQL integration, backup and container readiness passed inside the failing PostgreSQL job, but private staging landing HTTP 500 failed the job. Internal rewrite fix and migration 0010 self-suspension added; new disposable PostgreSQL integration passed with concurrent suspension, blocked open matter, role denial, revoked access, tenant isolation and audit privilege checks. New CI required.

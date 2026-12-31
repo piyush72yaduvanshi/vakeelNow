@@ -57,12 +57,103 @@ class _StagingWorkspaceState extends State<StagingWorkspace> {
       else if(identity?['role']=='operator'){result=await client.call('/v1/admin/requests/${item['id']}/audit');}
       else {result=await client.call('/v1/requests/${item['id']}');}
       if(!mounted||api!=client)return;
-      final text=current=='documents'?'${result['document']['passage']}':identity?['role']=='operator'?
+      final matter=current=='requests'&&identity?['role']!='operator'?result['request'] as Map<String,dynamic>:null;
+      var text=current=='documents'?'${result['document']['passage']}':identity?['role']=='operator'?
         (result['events'] as List<dynamic>).map((e)=>'${e['kind']} · ${e['created_at']}').join('\n'):
-        '${result['request']['status']}\n${result['request']['summary']}';
-      await showDialog<void>(context:context,builder:(context)=>AlertDialog(title:const Text('Fictional details'),content:SingleChildScrollView(child:Text(text)),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Close'))]));
+        '${matter?['status']}\n${matter?['summary']}\n${matter?['scope']??''}';
+      final actions=<String,String>{};
+      if(matter!=null){
+        final role=identity?['role'], state=matter['status'];
+        if(role=='advocate'&&state=='submitted'){actions['proposed']='Propose scope';actions['declined']='Decline';}
+        if(role=='client'&&state=='proposed')actions['confirmed']='Accept fictional scope';
+        if(role=='client'&&['submitted','proposed'].contains(state))actions['cancelled']='Cancel matter';
+        if(role=='advocate'&&state=='confirmed'&&matter['advocate_id']==identity?['userId'])actions['completed']='Complete';
+        if(matter['advocate_id']!=null){
+          try{final messages=await client.call('/v1/requests/${matter['id']}/messages');
+            text+='\n\nMessages:\n'+(messages['messages'] as List<dynamic>).map((m)=>'${m['body']}').join('\n');
+            if(['proposed','confirmed'].contains(state))actions['message']='Send fictional message';
+          }catch(_){text+='\nMessaging unavailable.';}
+        }
+      }
+      if(!mounted||api!=client)return;
+      final chosen=await showDialog<String>(context:context,builder:(ctx)=>AlertDialog(
+        title:const Text('Fictional details'),content:SingleChildScrollView(child:Text(text)),
+        actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Close')),
+          for(final e in actions.entries)TextButton(onPressed:()=>Navigator.pop(ctx,e.key),child:Text(e.value))]));
+      if(!mounted||api!=client||chosen==null||matter==null)return;
+      if(chosen=='message'){
+        final data=await fields('Send fictional message',{'body':'Fictional text'});
+        if(data!=null&&mounted&&api==client)await mutate('/v1/requests/${matter['id']}/messages',{...data,'id':newId(),'syntheticOnly':true});
+      }else{
+        final payload=<String,dynamic>{'status':chosen,'version':matter['version']};
+        if(chosen=='proposed'){
+          final data=await fields('Confirm suitability and conflict review',{'scope':'Fictional proposed scope'});
+          if(data==null||!mounted||api!=client)return;
+          payload.addAll({'scope':data['scope'],'reviewed':true});
+        }else if(chosen=='confirmed'){payload['accepted']=true;}
+        await mutate('/v1/requests/${matter['id']}/transitions',payload);
+      }
     }catch(e){if(mounted&&api==client)setState(()=>error='Details unavailable.');}
     finally{if(mounted&&api==client)setState(()=>busy=false);}
+  }
+  String newId(){
+    final random=Random.secure(), bytes=List<int>.generate(16,(_)=>random.nextInt(256));
+    bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;
+    final hex=bytes.map((b)=>b.toRadixString(16).padLeft(2,'0')).join();
+    return '${hex.substring(0,8)}-${hex.substring(8,12)}-${hex.substring(12,16)}-${hex.substring(16,20)}-${hex.substring(20)}';
+  }
+  Future<Map<String,String>?> fields(String title,Map<String,String> labels) async {
+    final controllers={for(final k in labels.keys)k:TextEditingController()};
+    try{
+      return await showDialog<Map<String,String>>(context:context,builder:(ctx)=>AlertDialog(
+        title:Text(title),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+          for(final k in labels.keys)Padding(padding:const EdgeInsets.only(bottom:8),child:TextField(controller:controllers[k],decoration:InputDecoration(labelText:labels[k]),maxLength:600))
+        ])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancel')),
+         FilledButton(onPressed:()=>Navigator.pop(ctx,{for(final k in labels.keys)k:controllers[k]!.text.trim()}),child:const Text('Confirm fictional action'))]));
+    }finally{for(final c in controllers.values){c.dispose();}}
+  }
+  Future<void> mutate(String path,Map<String,dynamic> payload,{String? key,bool suspend=false}) async {
+    final client=api;if(client==null)return;
+    setState((){busy=true;error='';});
+    try{await client.call(path,method:'POST',body:payload,idempotencyKey:key);
+      if(!mounted||api!=client)return;
+      if(suspend){disconnect();setState(()=>error='Fictional office access suspended.');}else{await load();}
+    }catch(e){if(mounted&&api==client)setState(()=>error='Action rejected. Refresh before retrying.');}
+    finally{if(mounted&&api==client)setState(()=>busy=false);}
+  }
+  Future<void> createMatter() async {
+    final data=await fields('Consent to sharing this fictional matter',{'service':'Service: court_day, consultation or document_review','court':'Fictional court','hearingDate':'Date YYYY-MM-DD','summary':'Fictional summary'});
+    if(data==null||!mounted)return;
+    await mutate('/v1/requests',{...data,'consent':true,'syntheticOnly':true},key:newId());
+  }
+  Future<void> createTicket() async {
+    final data=await fields('Create fictional support ticket',{'category':'account, privacy, technical, accessibility or feedback','body':'Fictional concern'});
+    if(data==null||!mounted)return;
+    await mutate('/v1/support/tickets',{...data,'id':newId(),'syntheticOnly':true});
+  }
+  Future<void> createTask() async {
+    final data=await fields('Create fictional task',{'matterId':'Assigned matter UUID','title':'Task title','priority':'low, normal, high or urgent'});
+    if(data==null||!mounted)return;
+    await mutate('/v1/tasks',{...data,'id':newId(),'dueDate':null,'syntheticOnly':true});
+  }
+  Future<void> suspendAccess() async {
+    final yes=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Suspend fictional office access?'),
+      content:const Text('This ends the office membership session. It does not delete records or revoke the identity provider account. Close open matters and tasks first. Restoration requires an authorized operator.'),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Suspend access'))]));
+    if(yes==true&&mounted)await mutate('/v1/account/suspend',{'confirm':true,'syntheticOnly':true},suspend:true);
+  }
+  Future<void> resolveTicket(Map<String,dynamic> item) async {
+    final data=await fields('Resolve fictional ticket',{'response':'Fictional resolution'});
+    if(data==null||!mounted)return;
+    await mutate('/v1/support/tickets/${item['id']}/resolve',{...data,'syntheticOnly':true});
+  }
+  Future<void> moveTask(Map<String,dynamic> item) async {
+    final moves={'todo':['in_progress'],'in_progress':['todo','review'],'review':['in_progress','done'],'done':['review']};
+    final choices=moves[item['status']]??<String>[];
+    final next=await showDialog<String>(context:context,builder:(ctx)=>SimpleDialog(title:const Text('Move task'),children:[
+      for(final s in choices)SimpleDialogOption(onPressed:()=>Navigator.pop(ctx,s),child:Text(s))
+    ]));
+    if(next!=null&&mounted)await mutate('/v1/tasks/${item['id']}/transitions',{'status':next,'version':item['version']});
   }
   void disconnect(){api?.close();setState((){api=null;identity=null;items=[];answer='';error='';busy=false;token.clear();question.clear();});}
   @override Widget build(BuildContext context){
@@ -80,6 +171,11 @@ class _StagingWorkspaceState extends State<StagingWorkspace> {
           Text('${identity!['role']} · ${identity!['officeId']}'),
           Wrap(spacing:8,children:sections.map((s)=>ChoiceChip(label:Text(s),selected:tab==s,onSelected:busy?null:(_){setState(()=>tab=s);load();})).toList()),
           OutlinedButton(onPressed:busy?null:load,child:const Text('Refresh')),
+          if(tab=='requests'&&caps['createRequest']==true)FilledButton(onPressed:busy?null:createMatter,child:const Text('Create fictional matter')),
+          if(tab=='support'&&caps['resolveSupport']!=true)FilledButton(onPressed:busy?null:createTicket,child:const Text('Create support ticket')),
+          if(tab=='workboard')FilledButton(onPressed:busy?null:createTask,child:const Text('Create task')),
+          if(caps['suspendAccount']==true)TextButton(onPressed:busy?null:suspendAccess,child:const Text('Suspend office access')),
+
           if(tab=='assistant')...[
             TextField(controller:question,decoration:const InputDecoration(labelText:'Fictional workspace question'),maxLength:500),
             FilledButton(onPressed:busy?null:ask,child:const Text('Ask')),Text(answer)
@@ -88,7 +184,7 @@ class _StagingWorkspaceState extends State<StagingWorkspace> {
           ...items.whereType<Map<String,dynamic>>().map((item)=>Card(child:ListTile(
             title:Text('${item['title']??item['service']??item['category']??item['event']??''}'),
             subtitle:Text('${item['body']??item['status']??item['created_at']??''}'),
-            onTap:!busy&&['documents','requests'].contains(tab)?()=>detail(item):null)))
+            onTap:busy?null:tab=='workboard'?()=>moveTask(item):tab=='support'&&caps['resolveSupport']==true&&item['status']=='open'?()=>resolveTicket(item):['documents','requests'].contains(tab)?()=>detail(item):null)))
         ],
         if(busy)const LinearProgressIndicator(),
         if(error.isNotEmpty)Text(error,style:TextStyle(color:Theme.of(context).colorScheme.error))

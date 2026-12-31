@@ -12,6 +12,7 @@ import {registerMessageRoutes} from './module/tenant/messages/messages.routes.mj
 import {SupportRepository} from './module/tenant/support/support.repository.mjs';
 import {registerSupportRoutes} from './module/tenant/support/support.routes.mjs';
 import {registerActivityRoutes} from './module/tenant/activity/activity.routes.mjs';
+import {registerAccountRoutes} from './module/tenant/account/account.routes.mjs';
 import {registerMetrics} from './middleware/metrics.mjs';
 import {createSemanticService} from './module/tenant/assistant/semantic.service.mjs';
 export function createStagingApp({pool,authenticate,logLevel='info',maxWaiting=64,assistantLimit=30,documentLimit=60,vectorRetrieval=false,semanticProvider=null,semanticDailyLimit=100,semanticMaxInFlight=4,metricsToken=null}){
@@ -54,6 +55,9 @@ app.get('/health/ready',async(_,reply)=>{
       AND (NOT $1::boolean OR (EXISTS (SELECT 1 FROM pg_extension WHERE extname='vector') AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='approved_documents' AND column_name='embedding')))
       AND (NOT $2::boolean OR (to_regclass('public.external_inference_budget') IS NOT NULL AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='approved_documents' AND column_name='semantic_embedding')))
       AND coalesce(has_function_privilege(current_user,to_regprocedure('public.resolve_request_actor(text,text,uuid)'),'EXECUTE'),false)
+      AND coalesce(has_function_privilege(current_user,to_regprocedure('public.suspend_own_membership(text,text,uuid)'),'EXECUTE'),false)
+      AND EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname='membership_access_events' AND c.relrowsecurity AND c.relforcerowsecurity)
+      AND NOT has_table_privilege(current_user,to_regclass('public.membership_access_events'),'SELECT,INSERT,UPDATE,DELETE,TRUNCATE')
       AS ready FROM pg_catalog.pg_roles r WHERE r.rolname=current_user`,[vectorRetrieval,!!semanticProvider]);
     if(rows[0]?.ready===true)return {status:'ready'};
   }catch{/* Keep operational details private. */}
@@ -64,12 +68,13 @@ app.get('/v1/me',{preHandler:authenticate},req=>repo.transaction(req.identity,re
  capabilities:{requests:actor.role!=='advocate'||actor.verified,createRequest:actor.role==='client',
   workboard:actor.role==='advocate'&&actor.verified,documents:actor.role==='client'||(actor.role==='advocate'&&actor.verified),
   assistant:actor.role!=='advocate'||actor.verified,
-  messages:actor.role==='client'||(actor.role==='advocate'&&actor.verified),support:true,activity:true,resolveSupport:actor.role==='operator'}
+  messages:actor.role==='client'||(actor.role==='advocate'&&actor.verified),support:true,activity:true,suspendAccount:actor.role!=='operator',resolveSupport:actor.role==='operator'}
 })));
 registerRequestRoutes(app,repo,authenticate);
 registerMessageRoutes(app,new MessageRepository(repo),authenticate);
 registerSupportRoutes(app,new SupportRepository(repo),authenticate);
 registerActivityRoutes(app,repo,authenticate);
+registerAccountRoutes(app,pool,authenticate,{maxWaiting});
 registerTaskRoutes(app,new TaskRepository(repo),authenticate);
 registerDocumentRoutes(app,documents,authenticate);
 const semanticService=semanticProvider?createSemanticService({repo,documents,provider:semanticProvider,dailyLimit:semanticDailyLimit,maxInFlight:semanticMaxInFlight,assistantLimit}):null;

@@ -32,10 +32,12 @@ test('real PostgreSQL migration, limited role, JWT, RLS, retries, lifecycle and 
  await admin.query(readFileSync(new URL('../../migrations/0007_matter_messages.sql',import.meta.url),'utf8'));
  await admin.query(readFileSync(new URL('../../migrations/0008_support.sql',import.meta.url),'utf8'));
  await admin.query(readFileSync(new URL('../../migrations/0009_activity.sql',import.meta.url),'utf8'));
+ await admin.query(readFileSync(new URL('../../migrations/0010_account_access.sql',import.meta.url),'utf8'));
  if(vectorRetrieval){await admin.query(readFileSync(new URL('../../vector_migrations/0001_pgvector.sql',import.meta.url),'utf8'));await admin.query(readFileSync(new URL('../../vector_migrations/0002_semantic.sql',import.meta.url),'utf8'));}
  await admin.query("CREATE ROLE vn_test_api LOGIN PASSWORD 'ephemeral-ci-only' NOSUPERUSER NOBYPASSRLS");
  await admin.query(`GRANT USAGE ON SCHEMA public TO vn_test_api;
  GRANT EXECUTE ON FUNCTION public.resolve_request_actor(text,text,uuid) TO vn_test_api;
+ GRANT EXECUTE ON FUNCTION public.suspend_own_membership(text,text,uuid) TO vn_test_api;
  GRANT SELECT,INSERT,UPDATE ON assistance_requests,request_idempotency TO vn_test_api;
  GRANT SELECT,INSERT,UPDATE ON counsel_tasks TO vn_test_api;
  GRANT SELECT,INSERT ON matter_messages,support_tickets,support_resolutions TO vn_test_api;
@@ -74,7 +76,7 @@ test('real PostgreSQL migration, limited role, JWT, RLS, retries, lifecycle and 
  assert.equal((await request('GET','/v1/requests/'+id,'other')).statusCode,404);
  const meta=(await request('GET','/v1/requests','operator')).json().requests[0];assert.ok(meta&&!('summary'in meta));
  assert.equal((await request('GET','/v1/requests/'+id,'operator')).statusCode,404);
- const who=await request('GET','/v1/me','client');assert.equal(who.statusCode,200);assert.deepEqual(who.json().capabilities,{requests:true,createRequest:true,workboard:false,documents:true,assistant:true,messages:true,support:true,activity:true,resolveSupport:false});
+ const who=await request('GET','/v1/me','client');assert.equal(who.statusCode,200);assert.deepEqual(who.json().capabilities,{requests:true,createRequest:true,workboard:false,documents:true,assistant:true,messages:true,support:true,activity:true,suspendAccount:true,resolveSupport:false});
  assert.equal((await request('GET','/v1/me','other',undefined,{'x-office-id':office})).statusCode,403);
  const messagePath='/v1/requests/'+id+'/messages';
  const message={id:'00000000-0000-4000-8000-000000000088',body:'Fictional appointment update.',syntheticOnly:true};
@@ -115,6 +117,10 @@ test('real PostgreSQL migration, limited role, JWT, RLS, retries, lifecycle and 
   await assert.rejects(supportScoped.query('INSERT INTO support_tickets(office_id,id,requester_id,category,body) VALUES($1,$2,$3,$4,$5)',[office,'00000000-0000-4000-8000-000000000301',ids.client,'technical','Fictional spoof']),e=>e.code==='42501');
  }finally{await supportScoped.query('ROLLBACK');supportScoped.release()}
  await assert.rejects(pool.query("UPDATE support_tickets SET body='changed'"),e=>e.code==='42501');
+ const suspendPayload={confirm:true,syntheticOnly:true};
+ assert.equal((await request('POST','/v1/account/suspend','client',suspendPayload)).statusCode,409);
+ assert.equal((await request('POST','/v1/account/suspend','operator',suspendPayload)).statusCode,403);
+ assert.equal((await request('POST','/v1/account/suspend','peer',{...suspendPayload,confirm:false})).statusCode,400);
  const transition=(role,body)=>request('POST','/v1/requests/'+id+'/transitions',role,body);
  const propose={status:'proposed',version:1,reviewed:true,scope:'Review fictional documents.'};
  const transitions=await Promise.all([transition('advocate',propose),transition('advocate',propose)]);
@@ -321,6 +327,15 @@ test('real PostgreSQL migration, limited role, JWT, RLS, retries, lifecycle and 
    assert.equal(errors,0);
   }
  }
+ assert.equal((await request('POST','/v1/account/suspend','advocate',suspendPayload)).statusCode,409);
+ assert.equal((await request('POST','/v1/account/suspend','other',suspendPayload,{'x-office-id':office})).statusCode,403);
+ const suspension=await Promise.all(Array.from({length:4},()=>request('POST','/v1/account/suspend','peer',suspendPayload)));
+ assert.ok(suspension.every(r=>r.statusCode===200),JSON.stringify(suspension.map(r=>r.json())));
+ assert.equal(suspension.filter(r=>!r.json().replayed).length,1);
+ assert.equal((await request('GET','/v1/me','peer')).statusCode,403);
+ assert.equal((await request('GET','/v1/me','other')).statusCode,200);
+ assert.equal((await admin.query('SELECT count(*)::int n FROM membership_access_events WHERE user_id=$1',[ids.peer])).rows[0].n,1);
+ await assert.rejects(pool.query('SELECT * FROM membership_access_events'),e=>e.code==='42501');
  await admin.query('UPDATE memberships SET active=false WHERE user_id=$1',[ids.client]);
  assert.equal((await request('GET','/v1/requests')).statusCode,403);
 });
