@@ -4,6 +4,6 @@
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "check": "node ../scripts/check-source.mjs frontend/src"
+    "check": "node ../scripts/check-source.mjs frontend/src frontend/staging"
   }
 }

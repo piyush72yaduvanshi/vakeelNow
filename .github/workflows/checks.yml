@@ -149,6 +149,9 @@ jobs:
           compose exec -T prometheus promtool check config /etc/prometheus/prometheus.yml
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/internal/metrics)" = 404
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/v1/requests)" = 401
+          curl -fsS http://127.0.0.1:18080/staging/ | grep -q "Connect to staging"
+          curl -fsS http://127.0.0.1:18080/staging/api.js | grep -q "class StagingApi"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/staging/not-a-file)" = 404
           for attempt in $(seq 1 12); do
             if compose exec -T prometheus wget -qO- 'http://127.0.0.1:9090/api/v1/query?query=up%7Bjob%3D%22vakeelnow-api%22%7D' | jq -e '.data.result | length >= 1 and all(.[]; .value[1] == "1")'; then exit 0; fi
             sleep 5

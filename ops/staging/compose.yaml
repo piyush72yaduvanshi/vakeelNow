@@ -59,6 +59,7 @@ services:
         condition: service_healthy
     volumes:
       - ../nginx/staging.conf:/etc/nginx/nginx.conf:ro
+      - ../../frontend/staging:/srv/vakeelnow-staging:ro
     ports:
       - "127.0.0.1:${STAGING_PORT:-18080}:8080"
     security_opt: [no-new-privileges:true]

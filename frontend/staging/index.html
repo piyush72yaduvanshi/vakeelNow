@@ -1,0 +1,7 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>VakeelNow | Private staging</title><link rel="stylesheet" href="/staging/style.css"><script type="module" src="/staging/app.js"></script></head>
+<body><header><div><strong>VakeelNow</strong><span>Private staging workspace</span></div><button id="logout" hidden>Disconnect</button></header>
+<main><section class="notice">Fictional records only. Use an approved short-lived staging access token. No real names, case files or credentials from production.</section>
+<section id="connect" class="panel"><h1>Connect to staging</h1><form id="session"><label>Office ID<input id="office" required autocomplete="off" placeholder="Office UUID"></label><label>Staging access token<input id="token" type="password" required autocomplete="off" spellcheck="false"></label><button>Connect</button></form></section>
+<section id="workspace" hidden><div class="bar"><div><h1>Workspace</h1><p id="identity"></p></div><button id="refresh">Refresh</button></div><nav id="tabs" aria-label="Workspace sections"></nav><section class="panel" id="view" aria-live="polite"></section></section>
+<p id="status" role="status" aria-live="polite"></p></main></body></html>

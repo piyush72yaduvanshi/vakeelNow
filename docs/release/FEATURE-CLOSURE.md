@@ -7,12 +7,13 @@ Scope: owner-only fictional demo, plus separate private synthetic staging. A wor
 | Identity, roles, office isolation | Seeded simulated accounts | OIDC JWT + per-transaction membership, /v1/me | Live provider, web/mobile sign-in and account lifecycle |
 | Matter submission, scope, confirmation, closure | Web and mobile demo | Versioned lifecycle, idempotency, outbox | Qualified legal workflow approval |
 | Matter communications | Synthetic messages | Assigned-participant text messages, immutable rows, RLS, bounded pagination and rate budget | Client cutover, retention/deletion, abuse reporting, notification decisions |
-| Documents | Synthetic text in demo | Curated approved excerpts, actor grants and retrieval | Secure upload/quarantine, lifecycle, access review, real-data approval |
+| Documents | Synthetic text in demo | Curated approved excerpts, actor grants, metadata listing and retrieval | Secure upload/quarantine, lifecycle, access review, real-data approval |
 | Counsel workboard | Demo workboard | Assigned-counsel task workflow with version checks | Client cutover and operational QA |
 | AI assistant | Grounded fictional guidance | ACL-filtered local retrieval, opt-in semantic provider adapter | Live provider, egress review, evaluation, consent and independent review |
 | Admin review and support | Demo workflows | Office-scoped ticket queue, immutable resolution and request audit metadata | Admin verification and account lifecycle, client cutover, retention and external delivery |
-| Web/PWA | Responsive local and owner-only hosted demo | API separate from demo | Approved private staging client integration, production domain/TLS and deployment |
-| Android/iOS | Offline Flutter demo; Android debug; prior iOS simulator | No live OIDC app cutover | Physical device tests, signed builds, store approval |
+| Web/PWA | Responsive local and owner-only hosted demo | Separate private staging console connected to /v1 | Full mutation parity, live login, production domain/TLS and deployment |
+| Android/iOS | Offline Flutter demo; Android debug; prior iOS simulator | Optional private staging read client with in-memory access token | Physical device tests, signed builds, store approval |
+| In-app activity | Demo timeline | Role-filtered durable request/support activity | Push/email delivery, read/unread and delivery preferences |
 | Observability, backup, event delivery | Local developer utilities | Private Compose, Prometheus, broker adapter, encrypted restore | Deployed metrics, on-call, recurring backups, disaster recovery, HA and delivery consumers |
 | Real advocate discovery/verification, payments, referrals, court integration | Not enabled | Not enabled | Product/legal scope decision before any real service implementation |
 | 100,000 concurrent active sessions | Not established | Offline load manifest validated, progressive staging harness | Authorized distributed benchmark, failover and soak test |
@@ -33,3 +34,9 @@ Do not expose seeded login credentials, the private preview or a synthetic stagi
 ## Migration 0008 local evidence
 
 Private fictional support/operations endpoints added. The expanded disposable PostgreSQL integration passed with eight concurrent ticket creates and eight concurrent resolution attempts, exact retry and conflicting-payload behavior, requester and tenant isolation, direct RLS spoof denial, immutable ticket permissions, and operator-only request audit metadata with column-level identity protection. No live provider, hosting, signed releases, distributed load or independent legal/security clearance established. The existing separate demo clients are unchanged.
+
+## Migration 0009 and partial staging client integration
+
+Prior main 6b09409 / CI 52889999546 completed successfully. This cycle adds participant-filtered activity and document metadata listing. New private web console and opt-in Flutter staging client use the same /v1 identity/capabilities and role-scoped data, not demo credentials. Existing demo UI is unchanged. Live OIDC sign-in/refresh, complete mutation parity, account lifecycle, real file upload/retention, external notifications, hosted production, distributed 100k tests, signed distribution and independent approval remain open. Real records remain prohibited.
+
+Local verification: 42 regression/API mock tests, 1 actual disposable PostgreSQL integration suite and 2 Chromium browser tests (desktop/mobile with intercepted staging API) passed. Browser testing found and corrected the unbound-fetch invocation. The new browser UI tests exercise mocked authenticated responses, not a live vendor. Flutter, private ingress, pgvector and broker runtime for this commit must be verified in CI; prior successful CI does not prove these new changes.

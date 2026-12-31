@@ -62,3 +62,6 @@ Baseline CI 52576004628: checks, Android debug, browser, Docker runtime and Post
 ## 31 Dec support and audit cycle
 
 Migration 0008 implements immutable synthetic support tickets/resolutions, role-scoped queue and operator-only request audit metadata, with RLS, actor rate budget, restricted grants and integration tests. Real PostgreSQL integration passed locally; new CI required for pgvector, backup/restore, native builds and runtime. No real legal data or public release.
+
+## 31 Dec staging client and activity cycle
+Migration 0009 adds authorized activity and document listing. Private web console and optional Flutter staging client implemented separately from demo clients; short-lived operator-supplied synthetic token, no live OIDC login. Local regression/API mocks 42/42, actual PostgreSQL integration 1/1, desktop/mobile browser tests against mocked staging responses 2/2. New native/ingress/pgvector/broker CI required. Account lifecycle, full mutation parity, real upload and retention, external delivery, live provider verification, deployment/100k soak, signed releases and independent review remain pending.

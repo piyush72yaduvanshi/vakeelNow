@@ -1,9 +1,20 @@
-import {requireCondition} from '../requests/requests.domain.mjs';
+import {requireCondition,pageLimit,UUID} from '../requests/requests.domain.mjs';
 import {featureVector,vectorLiteral} from './embedding.mjs';
 import {consumeActorBudget} from '../../../middleware/actor-rate-limit.mjs';
 export const requireDocumentAccess=actor=>requireCondition(actor.role==='client'||(actor.role==='advocate'&&actor.verified),403,'ROLE_DENIED','Document access denied.');
 export class DocumentRepository {
  constructor(requestRepo,{documentLimit=60,vectorRetrieval=false}={}){this.repo=requestRepo;this.documentLimit=documentLimit;this.vectorRetrieval=vectorRetrieval}
+ async list(identity,officeId,query={}){
+  const limit=pageLimit(query.limit),after=query.after??null;
+  requireCondition(after===null||(typeof after==='string'&&UUID.test(after)),400,'INVALID_CURSOR','Invalid document cursor.');
+  return this.repo.transaction(identity,officeId,async(db,actor)=>{
+   requireDocumentAccess(actor);
+   await consumeActorBudget(db,actor,'documents',this.documentLimit);
+   const {rows}=await db.query('SELECT id,title,version FROM approved_documents WHERE office_id=$1 AND approved AND synthetic_only AND ($2::uuid IS NULL OR id>$2::uuid) ORDER BY id LIMIT $3',[officeId,after,limit+1]);
+   const documents=rows.slice(0,limit);
+   return {documents,nextCursor:rows.length>limit?documents.at(-1).id:null};
+  });
+ }
  async read(identity,officeId,id){
   return this.repo.transaction(identity,officeId,async(db,actor)=>{
    requireDocumentAccess(actor);

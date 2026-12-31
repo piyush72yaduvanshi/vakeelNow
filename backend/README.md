@@ -20,7 +20,7 @@ This is the new Fastify/PostgreSQL implementation, separate from the tested SQLi
 ## Local staging setup (requires external dependencies)
 Run the commands in this directory (backend/).
 
-1. Use a dedicated staging PostgreSQL instance and separate migration/application roles; apply migrations/0001_core.sql through migrations/0008_support.sql in order (0005–0006 need role-creation privileges) with the migration role. Grant the non-owner application role only required table operations; do not grant superuser or BYPASSRLS. Configure TLS and ensure privileges are reviewed before staging.
+1. Use a dedicated staging PostgreSQL instance and separate migration/application roles; apply migrations/0001_core.sql through migrations/0009_activity.sql in order (0005–0006 need role-creation privileges) with the migration role. Grant the non-owner application role only required table operations; do not grant superuser or BYPASSRLS. Configure TLS and ensure privileges are reviewed before staging.
 2. Provision fictional office, OIDC identity and membership records through a controlled admin process. No public registration or actual legal records are included.
 3. Install dependencies (Node 24+): npm ci. Lockfile is committed. Real PostgreSQL 16.16 and signed-local-JWT integration passed; an external OIDC provider remains unverified. See tests/integration/postgres.test.mjs for disposable role grants.
 4. Copy .env.example into a private local .env, fill valid staging values, and run node --env-file=.env src/server.mjs.
@@ -65,3 +65,11 @@ See [private staging operations](../docs/STAGING-OPERATIONS.md) for source-level
 - GET /v1/admin/requests/:id/audit?limit=25: operator-only request event kind, version and timestamp. No private summary, scope or actor ID. Read bounded by office and request.
 - Apply migration 0008 before deploying; grant API login SELECT, INSERT on support_tickets and support_resolutions, and column-level SELECT(office_id,request_id,kind,request_version,created_at) on request_events. Retain existing INSERT grant on request_events. Do not give full-table SELECT on request_events or UPDATE/DELETE/TRUNCATE on any of these audit/support tables. Readiness verifies schema/RLS and key grants.
 - Support and operator audit share a 60/min actor budget. No new external delivery. These are private synthetic endpoints, not connected to the demo /api UI or actual login provider.
+
+## Staging clients and in-app activity (migration 0009)
+
+- GET /v1/documents?limit=25&after=UUID: metadata-only list of currently approved, granted fictional documents; the existing detail endpoint independently rechecks authorization.
+- GET /v1/activity?limit=25: recent durable matter-state events and support-resolution metadata. Participants see own/assigned matters and own support; operators see office-scoped metadata. No actor IDs, message body or private summaries in the feed. Shared rate budget, newest-first bounded read. Not a read/unread ledger, push, SMS or email notification service.
+- Apply migration 0009 before enabling readiness; the participant policy shares the operator audit column grant. No extra table privileges. No real document upload, identity lifecycle, or retention/deletion workflow added.
+- Private Compose ingress serves /staging/ from the read-only frontend/staging directory. Connect only with a short-lived approved fictional staging access token and office UUID; browser memory only, no third-party calls/redirects/cookies/local storage. HTTPS required for remote operators; same-origin API. This is a separate staging console, not a cutover of the public/demo PWA.
+- Flutter: compile with `--dart-define=STAGING_API_BASE=https://<approved-private-staging-origin>` to enable the staging screen; default remains offline demo. Staging client reads activity, matters, tasks, documents and support and calls workspace assistant. Web console additionally creates fictional matters, messages and support tickets and resolves support as operator. Full workflow mutation parity, managed OAuth login, token renewal, physical device QA and signed release remain pending.

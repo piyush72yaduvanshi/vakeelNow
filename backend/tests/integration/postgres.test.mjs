@@ -31,6 +31,7 @@ test('real PostgreSQL migration, limited role, JWT, RLS, retries, lifecycle and 
  await admin.query(readFileSync(new URL('../../migrations/0006_broker_dispatch.sql',import.meta.url),'utf8'));
  await admin.query(readFileSync(new URL('../../migrations/0007_matter_messages.sql',import.meta.url),'utf8'));
  await admin.query(readFileSync(new URL('../../migrations/0008_support.sql',import.meta.url),'utf8'));
+ await admin.query(readFileSync(new URL('../../migrations/0009_activity.sql',import.meta.url),'utf8'));
  if(vectorRetrieval){await admin.query(readFileSync(new URL('../../vector_migrations/0001_pgvector.sql',import.meta.url),'utf8'));await admin.query(readFileSync(new URL('../../vector_migrations/0002_semantic.sql',import.meta.url),'utf8'));}
  await admin.query("CREATE ROLE vn_test_api LOGIN PASSWORD 'ephemeral-ci-only' NOSUPERUSER NOBYPASSRLS");
  await admin.query(`GRANT USAGE ON SCHEMA public TO vn_test_api;
@@ -73,7 +74,7 @@ test('real PostgreSQL migration, limited role, JWT, RLS, retries, lifecycle and 
  assert.equal((await request('GET','/v1/requests/'+id,'other')).statusCode,404);
  const meta=(await request('GET','/v1/requests','operator')).json().requests[0];assert.ok(meta&&!('summary'in meta));
  assert.equal((await request('GET','/v1/requests/'+id,'operator')).statusCode,404);
- const who=await request('GET','/v1/me','client');assert.equal(who.statusCode,200);assert.deepEqual(who.json().capabilities,{requests:true,createRequest:true,workboard:false,documents:true,assistant:true,messages:true,support:true,resolveSupport:false});
+ const who=await request('GET','/v1/me','client');assert.equal(who.statusCode,200);assert.deepEqual(who.json().capabilities,{requests:true,createRequest:true,workboard:false,documents:true,assistant:true,messages:true,support:true,activity:true,resolveSupport:false});
  assert.equal((await request('GET','/v1/me','other',undefined,{'x-office-id':office})).statusCode,403);
  const messagePath='/v1/requests/'+id+'/messages';
  const message={id:'00000000-0000-4000-8000-000000000088',body:'Fictional appointment update.',syntheticOnly:true};
@@ -173,6 +174,13 @@ test('real PostgreSQL migration, limited role, JWT, RLS, retries, lifecycle and 
  const docId='00000000-0000-4000-8000-000000000101', hiddenId='00000000-0000-4000-8000-000000000102', unapproved='00000000-0000-4000-8000-000000000103';
  await admin.query('INSERT INTO approved_documents(office_id,id,title,passage,approved) VALUES($1,$2,$3,$4,true),($1,$5,$6,$7,true),($1,$8,$9,$10,false),($11,$2,$12,$13,true)',[office,docId,'Synthetic scheduling checklist','Fictional scheduling checklist alpha.',hiddenId,'Hidden scheduling checklist','Private synthetic marker beta.',unapproved,'Unapproved scheduling checklist','Unapproved marker gamma.',other,'Other scheduling checklist','Cross-office marker delta.']);
  await admin.query('INSERT INTO document_grants(office_id,document_id,actor_id) VALUES($1,$2,$3),($1,$4,$5),($1,$6,$3),($1,$2,$7)',[office,docId,ids.client,hiddenId,ids.advocate,unapproved,ids.operator]);
+ const documentList=await request('GET','/v1/documents','client');assert.equal(documentList.statusCode,200);
+ assert.deepEqual(documentList.json().documents.map(d=>d.id),[docId]);
+ assert.ok(!('passage' in documentList.json().documents[0]));
+ assert.equal((await request('GET','/v1/documents','peer')).json().documents.length,0);
+ assert.equal((await request('GET','/v1/documents','operator')).statusCode,403);
+ assert.equal((await request('GET','/v1/documents?after=invalid','client')).statusCode,400);
+
  if(vectorRetrieval){for(const row of (await admin.query('SELECT office_id,id,title,passage FROM approved_documents')).rows)await admin.query("UPDATE approved_documents SET embedding=$1::vector,embedding_version='vn-hash-v1' WHERE office_id=$2 AND id=$3",[vectorLiteral(featureVector(row.title+' '+row.passage)),row.office_id,row.id]);}
  const path='/v1/documents/'+docId;
  assert.equal((await request('GET',path,'client')).json().document.passage,'Fictional scheduling checklist alpha.');
@@ -233,6 +241,16 @@ test('real PostgreSQL migration, limited role, JWT, RLS, retries, lifecycle and 
  assert.equal((await request('GET','/v1/admin/requests/'+other+'/audit','operator')).statusCode,404);
  await assert.rejects(pool.query('SELECT actor_id FROM request_events'),e=>e.code==='42501');
  assert.equal((await pool.query('SELECT count(*)::int n FROM request_events')).rows[0].n,0);
+ const activity=(role)=>request('GET','/v1/activity',role);
+ const clientActivity=await activity('client');assert.equal(clientActivity.statusCode,200);
+ assert.equal(clientActivity.json().activity.filter(e=>e.kind==='matter').length,4);
+ assert.equal(clientActivity.json().activity.filter(e=>e.kind==='support').length,1);
+ assert.equal((await activity('advocate')).json().activity.filter(e=>e.kind==='matter').length,4);
+ assert.equal((await activity('peer')).json().activity.length,0);
+ assert.equal((await activity('other')).json().activity.length,0);
+ assert.equal((await activity('pending')).json().activity.length,0);
+ assert.ok(clientActivity.json().activity.every(e=>!('actor_id' in e)&&!('body' in e)));
+
 
  assert.equal((await admin.query('SELECT count(*)::int n FROM outbox')).rows[0].n,4);
  // Separate restricted worker credentials; two consumers exercise SKIP LOCKED and atomic delivery.
