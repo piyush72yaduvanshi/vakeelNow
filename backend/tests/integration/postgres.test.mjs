@@ -16,7 +16,7 @@ if(process.env.ALLOW_DISPOSABLE_DATABASE!=='true'||!url)throw Error('Dedicated d
 const parsed=new URL(url);
 if(!['localhost','127.0.0.1','::1'].includes(parsed.hostname)||parsed.pathname!=='/vakeelnow_test')throw Error('Integration test must use loopback vakeelnow_test only.');
 const office='00000000-0000-4000-8000-000000000001',other='00000000-0000-4000-8000-000000000002';
-const ids={client:'00000000-0000-4000-8000-000000000011',advocate:'00000000-0000-4000-8000-000000000012',operator:'00000000-0000-4000-8000-000000000013',other:'00000000-0000-4000-8000-000000000014'};
+const ids={client:'00000000-0000-4000-8000-000000000011',advocate:'00000000-0000-4000-8000-000000000012',operator:'00000000-0000-4000-8000-000000000013',other:'00000000-0000-4000-8000-000000000014',peer:'00000000-0000-4000-8000-000000000015',pending:'00000000-0000-4000-8000-000000000016'};
 const issuer='https://synthetic.invalid',audience='vakeelnow-test';
 const payload={service:'court_day',court:'Fictional court',hearingDate:'2027-01-12',summary:'Fictional hearing test context.',consent:true,syntheticOnly:true};
 test('real PostgreSQL migration, limited role, JWT, RLS, retries, lifecycle and concurrency',async t=>{
@@ -29,12 +29,14 @@ test('real PostgreSQL migration, limited role, JWT, RLS, retries, lifecycle and 
  await admin.query(readFileSync(new URL('../../migrations/0004_document_boundary.sql',import.meta.url),'utf8'));
  await admin.query(readFileSync(new URL('../../migrations/0005_internal_event_delivery.sql',import.meta.url),'utf8'));
  await admin.query(readFileSync(new URL('../../migrations/0006_broker_dispatch.sql',import.meta.url),'utf8'));
+ await admin.query(readFileSync(new URL('../../migrations/0007_matter_messages.sql',import.meta.url),'utf8'));
  if(vectorRetrieval){await admin.query(readFileSync(new URL('../../vector_migrations/0001_pgvector.sql',import.meta.url),'utf8'));await admin.query(readFileSync(new URL('../../vector_migrations/0002_semantic.sql',import.meta.url),'utf8'));}
  await admin.query("CREATE ROLE vn_test_api LOGIN PASSWORD 'ephemeral-ci-only' NOSUPERUSER NOBYPASSRLS");
  await admin.query(`GRANT USAGE ON SCHEMA public TO vn_test_api;
  GRANT EXECUTE ON FUNCTION public.resolve_request_actor(text,text,uuid) TO vn_test_api;
  GRANT SELECT,INSERT,UPDATE ON assistance_requests,request_idempotency TO vn_test_api;
  GRANT SELECT,INSERT,UPDATE ON counsel_tasks TO vn_test_api;
+ GRANT SELECT,INSERT ON matter_messages TO vn_test_api;
  GRANT INSERT ON counsel_task_events TO vn_test_api;
  GRANT SELECT ON approved_documents,document_grants TO vn_test_api;
  GRANT SELECT,INSERT,UPDATE ON actor_rate_limits TO vn_test_api;
@@ -43,7 +45,7 @@ test('real PostgreSQL migration, limited role, JWT, RLS, retries, lifecycle and 
  await admin.query('INSERT INTO offices(id,name) VALUES($1,$2),($3,$4)',[office,'Fictional Office A',other,'Fictional Office B']);
  for(const [subject,id] of Object.entries(ids)){
   await admin.query('INSERT INTO app_users(id,issuer,subject) VALUES($1,$2,$3)',[id,issuer,subject]);
-  await admin.query('INSERT INTO memberships(office_id,user_id,role,advocate_verified) VALUES($1,$2,$3,$4)',[subject==='other'?other:office,id,subject==='other'?'client':subject,subject==='advocate']);
+  await admin.query('INSERT INTO memberships(office_id,user_id,role,advocate_verified) VALUES($1,$2,$3,$4)',[subject==='other'?other:office,id,['other','peer'].includes(subject)?'client':subject==='pending'?'advocate':subject,subject==='advocate']);
  }
  const appUrl=new URL(url);appUrl.username='vn_test_api';appUrl.password='ephemeral-ci-only';
  const pool=new pg.Pool({connectionString:appUrl.href,max:8});
@@ -69,12 +71,42 @@ test('real PostgreSQL migration, limited role, JWT, RLS, retries, lifecycle and 
  assert.equal((await request('GET','/v1/requests/'+id,'other')).statusCode,404);
  const meta=(await request('GET','/v1/requests','operator')).json().requests[0];assert.ok(meta&&!('summary'in meta));
  assert.equal((await request('GET','/v1/requests/'+id,'operator')).statusCode,404);
+ const who=await request('GET','/v1/me','client');assert.equal(who.statusCode,200);assert.deepEqual(who.json().capabilities,{requests:true,createRequest:true,workboard:false,documents:true,assistant:true,messages:true});
+ assert.equal((await request('GET','/v1/me','other',undefined,{'x-office-id':office})).statusCode,403);
+ const messagePath='/v1/requests/'+id+'/messages';
+ const message={id:'00000000-0000-4000-8000-000000000088',body:'Fictional appointment update.',syntheticOnly:true};
+ assert.equal((await request('POST',messagePath,'client',message)).statusCode,404);
  const transition=(role,body)=>request('POST','/v1/requests/'+id+'/transitions',role,body);
  const propose={status:'proposed',version:1,reviewed:true,scope:'Review fictional documents.'};
  const transitions=await Promise.all([transition('advocate',propose),transition('advocate',propose)]);
  assert.deepEqual(transitions.map(r=>r.statusCode).sort(),[200,409]);
  assert.equal((await transition('client',{status:'confirmed',version:2,accepted:true})).statusCode,200);
+ const sent=await Promise.all(Array.from({length:8},()=>request('POST',messagePath,'client',message)));
+ assert.deepEqual(sent.map(r=>r.statusCode).sort(),[200,200,200,200,200,200,200,201],JSON.stringify(sent.map(r=>r.json())));
+ assert.equal((await request('POST',messagePath,'advocate',message)).statusCode,409);
+ assert.equal((await request('POST',messagePath,'client',{...message,body:'Changed content'})).statusCode,409);
+ assert.equal((await request('POST',messagePath,'advocate',{...message,id:'00000000-0000-4000-8000-000000000089'})).statusCode,201);
+ const first=await request('GET',messagePath+'?limit=1','advocate');assert.equal(first.statusCode,200);assert.ok(first.json().nextCursor);
+ const secondPage=await request('GET',messagePath+'?limit=1&cursor='+first.json().nextCursor,'client');assert.equal(secondPage.statusCode,200);assert.notEqual(first.json().messages[0].id,secondPage.json().messages[0].id);
+ assert.equal((await request('GET',messagePath,'operator')).statusCode,404);
+ assert.equal((await request('GET',messagePath,'other')).statusCode,404);
+ assert.equal((await request('GET',messagePath,'peer')).statusCode,404);
+ assert.equal((await request('POST',messagePath,'pending',message)).statusCode,404);
+ assert.equal((await request('GET','/v1/me','pending')).json().capabilities.messages,false);
+ const scoped=await pool.connect();
+ try{
+  await scoped.query('BEGIN');
+  await scoped.query("SELECT set_config('vakeelnow.office_id',$1,true),set_config('vakeelnow.actor_id',$2,true),set_config('vakeelnow.document_access','allowed',true)",[office,ids.peer]);
+  assert.equal((await scoped.query('SELECT count(*)::int n FROM matter_messages')).rows[0].n,0);
+  await assert.rejects(scoped.query('INSERT INTO matter_messages(office_id,matter_id,id,sender_id,body) VALUES($1,$2,$3,$4,$5)',[office,id,'00000000-0000-4000-8000-000000000091',ids.client,'Fictional spoof']),e=>e.code==='42501');
+ }finally{await scoped.query('ROLLBACK');scoped.release()}
+
+ assert.equal((await pool.query('SELECT count(*)::int n FROM matter_messages')).rows[0].n,0);
+
  assert.equal((await transition('advocate',{status:'completed',version:3})).json().request.status,'completed');
+ assert.equal((await request('POST',messagePath,'client',{...message,id:'00000000-0000-4000-8000-000000000090'})).statusCode,409);
+ assert.equal((await request('POST',messagePath,'client',message)).statusCode,200);
+ assert.equal((await request('GET',messagePath,'advocate')).json().messages.length,2);
  const taskId='00000000-0000-4000-8000-000000000099';
  const task={id:taskId,matterId:id,title:'Fictional review checklist',priority:'high',dueDate:'2027-01-14',syntheticOnly:true};
  assert.equal((await request('POST','/v1/tasks','client',task)).statusCode,403);

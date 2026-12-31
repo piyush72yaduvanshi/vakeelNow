@@ -1,0 +1,31 @@
+# VakeelNow feature closure / launch scope — 31 December 2026
+
+Scope: owner-only fictional demo, plus separate private synthetic staging. A working demonstration is not a real-user launch. The following matrix reconciles the existing README, API code, Flutter source, hosted demo and operational acceptance. It is not an independent legal or security opinion.
+
+| Feature group | Demo | Private staging API | Real-user launch gate |
+|---|---|---|---|
+| Identity, roles, office isolation | Seeded simulated accounts | OIDC JWT + per-transaction membership, /v1/me | Live provider, web/mobile sign-in and account lifecycle |
+| Matter submission, scope, confirmation, closure | Web and mobile demo | Versioned lifecycle, idempotency, outbox | Qualified legal workflow approval |
+| Matter communications | Synthetic messages | Assigned-participant text messages, immutable rows, RLS, bounded pagination and rate budget | Client cutover, retention/deletion, abuse reporting, notification decisions |
+| Documents | Synthetic text in demo | Curated approved excerpts, actor grants and retrieval | Secure upload/quarantine, lifecycle, access review, real-data approval |
+| Counsel workboard | Demo workboard | Assigned-counsel task workflow with version checks | Client cutover and operational QA |
+| AI assistant | Grounded fictional guidance | ACL-filtered local retrieval, opt-in semantic provider adapter | Live provider, egress review, evaluation, consent and independent review |
+| Admin review and support | Demo workflows | Operator matter metadata only | Admin/support APIs, scoped audit/search and lifecycle, client cutover |
+| Web/PWA | Responsive local and owner-only hosted demo | API separate from demo | Approved private staging client integration, production domain/TLS and deployment |
+| Android/iOS | Offline Flutter demo; Android debug; prior iOS simulator | No live OIDC app cutover | Physical device tests, signed builds, store approval |
+| Observability, backup, event delivery | Local developer utilities | Private Compose, Prometheus, broker adapter, encrypted restore | Deployed metrics, on-call, recurring backups, disaster recovery, HA and delivery consumers |
+| Real advocate discovery/verification, payments, referrals, court integration | Not enabled | Not enabled | Product/legal scope decision before any real service implementation |
+| 100,000 concurrent active sessions | Not established | Offline load manifest validated, progressive staging harness | Authorized distributed benchmark, failover and soak test |
+| Privacy/legal/security approval | Drafts only | Synthetic-only gate | Independent sign-off and legal/privacy review; no real-data processing before approval |
+
+## Latest verified baseline
+
+GitHub run [52576004628](https://github.com/piyush72yaduvanshi/vakeelNow/actions/runs/52576004628) on main 11d362d: checks, browser, Android debug, Docker and PostgreSQL integration succeeded. The PostgreSQL job includes pgvector, broker, encrypted restore and private Prometheus verification. iOS job was cancelled; prior simulator artifact is not a signed release. This is the baseline before migration 0007; new changes require new CI evidence.
+
+## Release policy
+
+Do not expose seeded login credentials, the private preview or a synthetic staging API as a real legal-service platform. Do not import actual case data, configure payments, or represent this as legal advice, certified verification or a launch-ready marketplace. A release candidate needs a versioned agreed feature inventory and evidence for every required gate. Treat skipped, cancelled and blocked as non-passing. The owner must arrange authorized infrastructure, approved accounts and independent reviews outside the source code; secrets belong in a secret manager, not the repository.
+
+## Migration 0007 local evidence
+
+40/40 existing source/demo/hosted/domain/provider mock regressions passed; expanded disposable PostgreSQL 16.16 integration suite passed. It exercises concurrent duplicate sends, differing-content conflicts, assigned-participant history, pagination, closed-matter retry/new-send behavior, other-office and same-office nonparticipant denial, pending counsel denial, and a direct RLS sender-spoof attempt. Local run did not include pgvector or RabbitMQ; new commit CI must verify those and the migration's restore behavior. Fastify emitted a deprecation warning for an existing logging option; plan the replacement before a major-version upgrade.

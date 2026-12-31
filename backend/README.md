@@ -20,7 +20,7 @@ This is the new Fastify/PostgreSQL implementation, separate from the tested SQLi
 ## Local staging setup (requires external dependencies)
 Run the commands in this directory (backend/).
 
-1. Use a dedicated staging PostgreSQL instance and separate migration/application roles; apply migrations/0001_core.sql through migrations/0006_broker_dispatch.sql in order (0005–0006 need role-creation privileges) with the migration role. Grant the non-owner application role only required table operations; do not grant superuser or BYPASSRLS. Configure TLS and ensure privileges are reviewed before staging.
+1. Use a dedicated staging PostgreSQL instance and separate migration/application roles; apply migrations/0001_core.sql through migrations/0007_matter_messages.sql in order (0005–0006 need role-creation privileges) with the migration role. Grant the non-owner application role only required table operations; do not grant superuser or BYPASSRLS. Configure TLS and ensure privileges are reviewed before staging.
 2. Provision fictional office, OIDC identity and membership records through a controlled admin process. No public registration or actual legal records are included.
 3. Install dependencies (Node 24+): npm ci. Lockfile is committed. Real PostgreSQL 16.16 and signed-local-JWT integration passed; an external OIDC provider remains unverified. See tests/integration/postgres.test.mjs for disposable role grants.
 4. Copy .env.example into a private local .env, fill valid staging values, and run node --env-file=.env src/server.mjs.
@@ -35,7 +35,7 @@ Authorization: Bearer OIDC token; X-Office-Id: UUID; Idempotency-Key required fo
 - POST /v1/requests/:id/transitions (status, version, applicable review/accept/scope fields)
 
 Create expects service (court_day, consultation, document_review), court, hearingDate (YYYY-MM-DD), summary, consent:true and syntheticOnly:true.
-No payment, public advocate matching, binding legal engagement, real documents, messaging, or notifications are enabled in this foundation. Client/web cutover to /v1 is pending; existing demo uses its own /api paths. The internal outbox consumer is implemented but not deployed. It does not send notifications or publish to an external broker.
+No payment, public advocate matching, binding legal engagement, real documents, real messaging, or notifications are enabled in this foundation. Client/web cutover to /v1 is pending; existing demo uses its own /api paths. The internal outbox consumer is implemented but not deployed. It does not send notifications or publish to an external broker.
 
 Build the synthetic staging API image separately using `docker build -t vakeelnow-staging backend` from the repository root. Supply the staging-only environment securely at runtime; never bake credentials into the image. Readiness checks the required schema and restricted DB role, not only TCP connectivity. CI verifies container boot against disposable PostgreSQL.
 
@@ -48,3 +48,11 @@ Migration 0005 introduces the NOLOGIN vn_outbox_consumer group and a metadata-on
 Optional provider smoke: `node scripts/verify-semantic-provider.mjs` requires SYNTHETIC_ONLY=true, APPROVE_EXTERNAL_SYNTHETIC_PROCESSING=true, APPROVE_PROVIDER_SMOKE_COST=true and a secret OPENAI_API_KEY; it makes two billed requests using fixed fictional text, reports pass/fail only, and is not run automatically.
 
 See [private staging operations](../docs/STAGING-OPERATIONS.md) for source-level deployment, monitoring, encrypted backup, opt-in RabbitMQ publisher, secret files and load plan validation.
+
+
+## Synthetic workspace identity and matter messages
+- GET /v1/me — rechecks enabled identity and office membership, returns role, verification status and coarse UI capabilities. Capabilities are hints only; every API retains object-level authorization.
+- GET /v1/requests/:id/messages?limit=25&cursor=... — assigned client/counsel only, newest first, bounded keyset pagination.
+- POST /v1/requests/:id/messages — body: {id (UUID), body (1–1000 characters), syntheticOnly:true}. Client-supplied UUID supports exact retry after uncertain network outcomes. New writes are allowed only for proposed/confirmed matters; closed matters allow historical reads and exact retry. No attachments, push, or external delivery.
+- Migration 0007 requires the API role to receive SELECT, INSERT only on matter_messages; no UPDATE, DELETE or TRUNCATE. Readiness fails closed if missing or overprivileged. Forced RLS denies other-office/nonparticipant reads and writes. Existing per-actor shared database budget applies to reads/new writes/replays (60/minute; unsuccessful transactions roll back).
+- No demo client cutover is included; /api remains independent. Never use these endpoints with real data.
