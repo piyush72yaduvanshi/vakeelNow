@@ -110,7 +110,7 @@ jobs:
           PGDATABASE=vakeelnow_restore_test bash ops/backup/restore-drill.sh
           # Second restore must fail closed without overwriting the database.
           if PGDATABASE=vakeelnow_restore_test bash ops/backup/restore-drill.sh; then exit 1; fi
-          for table in assistance_requests counsel_tasks matter_messages matter_documents activity_read_receipts support_tickets support_resolutions request_events membership_access_events approved_documents document_grants outbox internal_event_receipts; do
+          for table in assistance_requests counsel_tasks matter_messages matter_documents matter_uploads activity_read_receipts support_tickets support_resolutions request_events membership_access_events approved_documents document_grants outbox internal_event_receipts; do
             source=$(docker exec "$PG_CONTAINER" psql -U postgres -d vakeelnow_test -Atc "SELECT count(*) FROM $table")
             restored=$(docker exec "$PG_CONTAINER" psql -U postgres -d vakeelnow_restore_test -Atc "SELECT count(*) FROM $table")
             test "$source" = "$restored"
@@ -152,6 +152,9 @@ jobs:
           curl -fsS http://127.0.0.1:18080/staging/ | grep -q "Connect to staging"
           curl -fsS http://127.0.0.1:18080/staging/api.js | grep -q "class StagingApi"
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/staging/not-a-file)" = 404
+          upload_body=$(python3 -c "import json;print(json.dumps(dict(id='00000000-0000-4000-8000-000000000501',filename='fictional.pdf',mediaType='application/pdf',base64='A'*20000,syntheticOnly=True)))")
+          test "$(printf '%s' "$upload_body" | curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data-binary @- http://127.0.0.1:18080/v1/requests/00000000-0000-4000-8000-000000000021/uploads)" = 401
+          test "$(printf '%s' "$upload_body" | curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data-binary @- http://127.0.0.1:18080/v1/requests)" = 413
           for attempt in $(seq 1 12); do
             if compose exec -T prometheus wget -qO- 'http://127.0.0.1:9090/api/v1/query?query=up%7Bjob%3D%22vakeelnow-api%22%7D' | jq -e '.data.result | length >= 1 and all(.[]; .value[1] == "1")'; then exit 0; fi
             sleep 5

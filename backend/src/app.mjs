@@ -14,6 +14,7 @@ import {registerSupportRoutes} from './module/tenant/support/support.routes.mjs'
 import {registerActivityRoutes} from './module/tenant/activity/activity.routes.mjs';
 import {registerAccountRoutes} from './module/tenant/account/account.routes.mjs';
 import {registerMatterDocumentRoutes} from './module/tenant/matter-documents/matter-documents.routes.mjs';
+import {registerUploadRoutes} from './module/tenant/uploads/uploads.routes.mjs';
 import {registerMetrics} from './middleware/metrics.mjs';
 import {createSemanticService} from './module/tenant/assistant/semantic.service.mjs';
 export function createStagingApp({pool,authenticate,logLevel='info',maxWaiting=64,assistantLimit=30,documentLimit=60,vectorRetrieval=false,semanticProvider=null,semanticDailyLimit=100,semanticMaxInFlight=4,metricsToken=null}){
@@ -57,7 +58,13 @@ app.get('/health/ready',async(_,reply)=>{
       AND has_table_privilege(current_user,to_regclass('public.activity_read_receipts'),'SELECT')
       AND has_table_privilege(current_user,to_regclass('public.activity_read_receipts'),'INSERT')
       AND NOT has_table_privilege(current_user,to_regclass('public.activity_read_receipts'),'UPDATE,DELETE,TRUNCATE')
-      AND (SELECT count(*)=9 AND bool_and(c.relrowsecurity AND c.relforcerowsecurity) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname IN ('approved_documents','document_grants','actor_rate_limits','matter_messages','support_tickets','support_resolutions','request_events','matter_documents','activity_read_receipts'))
+      AND has_column_privilege(current_user,to_regclass('public.matter_uploads'),'filename','SELECT')
+      AND NOT has_column_privilege(current_user,to_regclass('public.matter_uploads'),'payload','SELECT')
+      AND has_column_privilege(current_user,to_regclass('public.matter_uploads'),'payload','UPDATE')
+      AND NOT has_table_privilege(current_user,to_regclass('public.matter_uploads'),'UPDATE,DELETE,TRUNCATE')
+      AND NOT EXISTS(SELECT 1 FROM unnest(ARRAY['office_id','matter_id','id','author_id','filename','media_type','byte_size','sha256','created_at','expires_at','synthetic_only']) AS a(col) WHERE has_column_privilege(current_user,to_regclass('public.matter_uploads'),a.col,'UPDATE'))
+      AND NOT coalesce(has_function_privilege(current_user,to_regprocedure('public.expire_matter_uploads(integer)'),'EXECUTE'),false)
+      AND (SELECT count(*)=10 AND bool_and(c.relrowsecurity AND c.relforcerowsecurity) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname IN ('approved_documents','document_grants','actor_rate_limits','matter_messages','support_tickets','support_resolutions','request_events','matter_documents','activity_read_receipts','matter_uploads'))
       AND has_table_privilege(current_user,to_regclass('public.approved_documents'),'SELECT')
       AND has_table_privilege(current_user,to_regclass('public.document_grants'),'SELECT')
       AND NOT has_table_privilege(current_user,to_regclass('public.approved_documents'),'INSERT,UPDATE,DELETE,TRUNCATE')
@@ -83,6 +90,7 @@ app.get('/v1/me',{preHandler:authenticate},req=>repo.transaction(req.identity,re
 registerRequestRoutes(app,repo,authenticate);
 registerMessageRoutes(app,new MessageRepository(repo),authenticate);
 registerMatterDocumentRoutes(app,repo,authenticate);
+registerUploadRoutes(app,repo,authenticate);
 registerSupportRoutes(app,new SupportRepository(repo),authenticate);
 registerActivityRoutes(app,repo,authenticate);
 registerAccountRoutes(app,pool,authenticate,{maxWaiting});

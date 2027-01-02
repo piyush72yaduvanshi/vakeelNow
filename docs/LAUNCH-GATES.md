@@ -71,3 +71,6 @@ Prior run 52892078907: checks, browser, Docker, Android and iOS jobs passed. Pos
 
 ## 2 Jan 2027 document and activity cycle
 Baseline CI 52898610083 passed all six jobs. Migration 0011 adds fictional plain-text matter document lifecycle and per-actor activity read state; 49 local suite/test results passed (42 regression, 1 actual PG integration, 6 mocked browser workflows). Fresh CI pending. Withdrawal clears active content, not backups or permanent legal deletion; no real uploads, external notification delivery, provider or launch certification.
+
+## 2 Jan 2027 quarantined uploads cycle
+Previous CI 53247573370 succeeded. Migration 0012 implements fictional 64 KiB PDF/PNG sample quarantine and isolated bounded expiry; 50 local suite/test results passed (43 regression, 1 actual PG integration, 6 browser with mock APIs). Fresh CI required. No scanner/release, real file processing or permanent erasure; external launch gates unchanged.

@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
 import pg from 'pg';
 import {generateKeyPair,exportJWK,createLocalJWKSet,SignJWT} from 'jose';
 import {featureVector,vectorLiteral} from '../../src/module/tenant/documents/embedding.mjs';
@@ -34,6 +35,7 @@ test('real PostgreSQL migration, limited role, JWT, RLS, retries, lifecycle and 
  await admin.query(readFileSync(new URL('../../migrations/0009_activity.sql',import.meta.url),'utf8'));
  await admin.query(readFileSync(new URL('../../migrations/0010_account_access.sql',import.meta.url),'utf8'));
  await admin.query(readFileSync(new URL('../../migrations/0011_document_activity_lifecycle.sql',import.meta.url),'utf8'));
+ await admin.query(readFileSync(new URL('../../migrations/0012_quarantined_uploads.sql',import.meta.url),'utf8'));
  if(vectorRetrieval){await admin.query(readFileSync(new URL('../../vector_migrations/0001_pgvector.sql',import.meta.url),'utf8'));await admin.query(readFileSync(new URL('../../vector_migrations/0002_semantic.sql',import.meta.url),'utf8'));}
  await admin.query("CREATE ROLE vn_test_api LOGIN PASSWORD 'ephemeral-ci-only' NOSUPERUSER NOBYPASSRLS");
  await admin.query(`GRANT USAGE ON SCHEMA public TO vn_test_api;
@@ -45,6 +47,8 @@ test('real PostgreSQL migration, limited role, JWT, RLS, retries, lifecycle and 
  GRANT UPDATE(content,withdrawn_at) ON matter_documents TO vn_test_api;
  GRANT INSERT ON counsel_task_events TO vn_test_api;
  GRANT SELECT ON approved_documents,document_grants TO vn_test_api;
+ GRANT SELECT(office_id,matter_id,id,author_id,filename,media_type,byte_size,sha256,state,created_at,expires_at,purged_at),INSERT ON matter_uploads TO vn_test_api;
+ GRANT UPDATE(payload,state,purged_at) ON matter_uploads TO vn_test_api;
  GRANT SELECT,INSERT,UPDATE ON actor_rate_limits TO vn_test_api;
  GRANT INSERT ON request_events,outbox TO vn_test_api;
  GRANT SELECT(office_id,request_id,kind,request_version,created_at) ON request_events TO vn_test_api;
@@ -128,6 +132,39 @@ test('real PostgreSQL migration, limited role, JWT, RLS, retries, lifecycle and 
  const transitions=await Promise.all([transition('advocate',propose),transition('advocate',propose)]);
  assert.deepEqual(transitions.map(r=>r.statusCode).sort(),[200,409]);
  assert.equal((await transition('client',{status:'confirmed',version:2,accepted:true})).statusCode,200);
+ const uploadsPath='/v1/requests/'+id+'/uploads',uploadId='00000000-0000-4000-8000-000000000501',expiryId='00000000-0000-4000-8000-000000000502';
+ const fileInput={id:uploadId,filename:'fictional.pdf',mediaType:'application/pdf',base64:Buffer.from('%PDF-1.4 fictional test').toString('base64'),syntheticOnly:true};
+ const uploads=await Promise.all(Array.from({length:5},()=>request('POST',uploadsPath,'client',fileInput)));
+ assert.deepEqual(uploads.map(r=>r.statusCode).sort(),[200,200,200,200,201],JSON.stringify(uploads.map(r=>r.json())));
+ assert.equal((await request('POST',uploadsPath,'client',{...fileInput,filename:'../fictional.pdf'})).statusCode,400);
+ assert.equal((await request('POST',uploadsPath,'client',{...fileInput,base64:Buffer.from('not a file').toString('base64')})).statusCode,400);
+ assert.equal((await request('GET',uploadsPath,'peer')).statusCode,404);
+ assert.equal((await request('GET',uploadsPath,'other')).statusCode,404);
+ assert.equal((await request('GET',uploadsPath,'operator')).statusCode,404);
+ const uploadList=await request('GET',uploadsPath,'advocate');assert.equal(uploadList.statusCode,200);
+ assert.ok(!('payload' in uploadList.json().uploads[0])&&!('sha256' in uploadList.json().uploads[0]));
+ await assert.rejects(pool.query('SELECT payload FROM matter_uploads'),e=>e.code==='42501');
+ await assert.rejects(pool.query('SELECT public.expire_matter_uploads(10)'),e=>e.code==='42501');
+ const withdrawalPath=uploadsPath+'/'+uploadId+'/withdraw',uploadWithdrawal={confirm:true,syntheticOnly:true};
+ assert.equal((await request('POST',withdrawalPath,'advocate',uploadWithdrawal)).statusCode,404);
+ assert.equal((await request('POST',withdrawalPath,'client',uploadWithdrawal)).json().upload.state,'withdrawn');
+ assert.equal((await request('POST',withdrawalPath,'client',uploadWithdrawal)).json().replayed,true);
+ assert.equal((await admin.query('SELECT payload FROM matter_uploads WHERE id=$1',[uploadId])).rows[0].payload,null);
+ assert.equal((await request('POST',uploadsPath,'client',{...fileInput,id:expiryId})).statusCode,201);
+ await admin.query("UPDATE matter_uploads SET expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",[expiryId]);
+ await admin.query("CREATE ROLE vn_test_retention LOGIN PASSWORD 'ephemeral-retention-only' NOSUPERUSER NOBYPASSRLS IN ROLE vn_upload_retention");
+ const retentionUrl=new URL(url);retentionUrl.username='vn_test_retention';retentionUrl.password='ephemeral-retention-only';
+ const retentionPool=new pg.Pool({connectionString:retentionUrl.href,max:2});
+ try{
+  await assert.rejects(retentionPool.query('SELECT payload FROM matter_uploads'),e=>e.code==='42501');
+  const results=await Promise.all([retentionPool.query('SELECT public.expire_matter_uploads(10) n'),retentionPool.query('SELECT public.expire_matter_uploads(10) n')]);
+  assert.equal(results.reduce((n,r)=>n+r.rows[0].n,0),1);
+  const expired=(await admin.query('SELECT state,payload FROM matter_uploads WHERE id=$1',[expiryId])).rows[0];
+  assert.equal(expired.state,'expired');assert.equal(expired.payload,null);
+  const script=spawnSync(process.execPath,['backend/scripts/expire-synthetic-uploads.mjs'],{env:{...process.env,SYNTHETIC_ONLY:'true',APPROVE_SYNTHETIC_RETENTION:'true',RETENTION_DATABASE_URL:retentionUrl.href},encoding:'utf8'});
+  assert.equal(script.status,0,script.stderr);assert.match(script.stdout,/"count":0/);
+
+ }finally{await retentionPool.end()}
  const matterDocs='/v1/requests/'+id+'/documents',matterDocId='00000000-0000-4000-8000-000000000401';
  const docInput={id:matterDocId,title:'Fictional checklist',content:'Fictional plain text only.',syntheticOnly:true};
  const uploaded=await Promise.all(Array.from({length:6},()=>request('POST',matterDocs,'client',docInput)));

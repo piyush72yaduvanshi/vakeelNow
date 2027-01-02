@@ -78,7 +78,7 @@ test('staging advocate can review matter, move assigned task and suspend access 
 
 test('staging client marks activity read and creates, reads and withdraws fictional text',async({page})=>{
  const matter='00000000-0000-4000-8000-000000000021';
- let read=false,document=null;
+ let read=false,document=null,upload=null;
  await page.route('**/staging/**',async r=>{
   const path=new URL(r.request().url()).pathname;
   const name=path==='/staging/'?'index.html':path.split('/').at(-1);
@@ -87,6 +87,7 @@ test('staging client marks activity read and creates, reads and withdraws fictio
  await page.route('**/v1/**',async r=>{
   const path=new URL(r.request().url()).pathname,method=r.request().method(),body=method==='POST'?r.request().postDataJSON():null;
   const docPath='/v1/requests/'+matter+'/documents';
+  const uploadPath='/v1/requests/'+matter+'/uploads';
   const row={id:matter,service:'consultation',status:'confirmed',version:3,advocate_id:'fictional-advocate',summary:'Fictional summary.'};
   let payload;
   if(path==='/v1/me')payload={mode:'synthetic-staging',role:'client',userId:office,officeId:office,capabilities:{activity:true,requests:true}};
@@ -95,6 +96,9 @@ test('staging client marks activity read and creates, reads and withdraws fictio
   else if(path==='/v1/requests')payload={requests:[row]};
   else if(path==='/v1/requests/'+matter)payload={request:row};
   else if(path==='/v1/requests/'+matter+'/messages')payload={messages:[]};
+  else if(path===uploadPath&&method==='POST'){expect(body.syntheticOnly).toBe(true);expect(body.mediaType).toBe('application/pdf');expect(Buffer.from(body.base64,'base64').toString()).toBe('%PDF-1.4 fictional');upload={id:body.id,filename:body.filename,author_id:office,state:'quarantined',byte_size:18};payload={upload};}
+  else if(path===uploadPath)payload={uploads:upload?[upload]:[]};
+  else if(upload&&path===uploadPath+'/'+upload.id+'/withdraw'){expect(body).toEqual({confirm:true,syntheticOnly:true});upload={...upload,state:'withdrawn'};payload={upload};}
   else if(path===docPath&&method==='POST'){expect(body.syntheticOnly).toBe(true);expect(body.content).toBe('Fictional checklist text.');document={...body,author_id:office,withdrawn_at:null};payload={document};}
   else if(path===docPath)payload={documents:document?[document]:[]};
   else if(document&&path===docPath+'/'+document.id)payload={document};
@@ -114,4 +118,12 @@ test('staging client marks activity read and creates, reads and withdraws fictio
  await page.getByRole('button',{name:'Withdraw document',exact:true}).click();
  await expect(page.getByText('Withdrawn · content removed')).toBeVisible();
  await expect(page.getByText('Fictional checklist text.',{exact:true})).not.toBeVisible();
+ await page.getByLabel('Fictional sample file').setInputFiles({name:'fictional.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4 fictional')});
+ await page.getByLabel('I confirm the file contains fictional data only').check();
+ await page.getByRole('button',{name:'Quarantine file'}).click();
+ await expect(page.getByText('quarantined · 18 bytes')).toBeVisible();
+ await page.getByLabel('Withdraw this quarantined file').check();
+ await page.getByRole('button',{name:'Withdraw file',exact:true}).click();
+ await expect(page.getByText('withdrawn · 18 bytes')).toBeVisible();
+
 });

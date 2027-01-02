@@ -70,6 +70,7 @@ class _StagingWorkspaceState extends State<StagingWorkspace> {
         if(role=='advocate'&&state=='confirmed'&&matter['advocate_id']==identity?['userId'])actions['completed']='Complete';
         if(matter['advocate_id']!=null){
           actions['matterDocuments']='Fictional matter documents';
+          actions['uploads']='Quarantined fictional files';
           try{final messages=await client.call('/v1/requests/${matter['id']}/messages');
             text+='\n\nMessages:\n'+(messages['messages'] as List<dynamic>).map((m)=>'${m['body']}').join('\n');
             if(['proposed','confirmed'].contains(state))actions['message']='Send fictional message';
@@ -82,7 +83,9 @@ class _StagingWorkspaceState extends State<StagingWorkspace> {
         actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Close')),
           for(final e in actions.entries)TextButton(onPressed:()=>Navigator.pop(ctx,e.key),child:Text(e.value))]));
       if(!mounted||api!=client||chosen==null||matter==null)return;
-      if(chosen=='matterDocuments'){
+      if(chosen=='uploads'){
+        await quarantinedUploads(client,matter);
+      }else if(chosen=='matterDocuments'){
         await matterDocuments(client,matter);
       }else if(chosen=='message'){
         final data=await fields('Send fictional message',{'body':'Fictional text'});
@@ -98,6 +101,20 @@ class _StagingWorkspaceState extends State<StagingWorkspace> {
       }
     }catch(e){if(mounted&&api==client)setState(()=>error='Details unavailable.');}
     finally{if(mounted&&api==client)setState(()=>busy=false);}
+  }
+  Future<void> quarantinedUploads(StagingApi client,Map<String,dynamic> matter) async {
+    final path='/v1/requests/${matter['id']}/uploads';
+    final values=await client.call(path);
+    final uploads=(values['uploads'] as List<dynamic>).whereType<Map<String,dynamic>>().toList();
+    if(!mounted||api!=client)return;
+    final selected=await showDialog<String>(context:context,builder:(ctx)=>SimpleDialog(title:const Text('Quarantined fictional files'),children:[
+      const Padding(padding:EdgeInsets.all(12),child:Text('Upload fictional samples in the private web console. No file download or preview is enabled.')),
+      for(final u in uploads)SimpleDialogOption(onPressed:u['state']=='quarantined'&&u['author_id']==identity?['userId']?()=>Navigator.pop(ctx,'${u['id']}'):null,child:Text('${u['filename']} · ${u['state']}')),
+      SimpleDialogOption(onPressed:()=>Navigator.pop(ctx),child:const Text('Close'))
+    ]));
+    if(selected==null||!mounted||api!=client)return;
+    final confirm=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Withdraw fictional file?'),content:const Text('Remove active quarantined bytes. Metadata and older backups can remain.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Confirm withdrawal'))]));
+    if(confirm==true&&mounted&&api==client)await mutate('$path/$selected/withdraw',{'confirm':true,'syntheticOnly':true});
   }
   Future<void> matterDocuments(StagingApi client,Map<String,dynamic> matter) async {
     final path='/v1/requests/${matter['id']}/documents';

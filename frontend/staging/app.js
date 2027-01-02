@@ -45,6 +45,28 @@ async function openMatter(client,id){const n=++generation;const content=el('div'
    }content.append(c);
   }
  }catch(e){content.append(el('p',e.message))}
+ const uploadPath='/v1/requests/'+id+'/uploads';
+ try{
+  const data=await client.call(uploadPath);content.append(el('h3','Quarantined fictional files'),el('p','PDF or PNG samples up to 64 KiB. Never use real legal files. Files remain quarantined; no download, rendering or AI access.','muted'));
+  if(['proposed','confirmed'].includes(r.status)){
+   const f=el('form'),label=el('label','Fictional sample file'),input=el('input'),consentLabel=el('label','I confirm the file contains fictional data only'),consent=el('input');
+   input.type='file';input.accept='.pdf,.png';input.required=true;label.append(input);consent.type='checkbox';consent.required=true;consentLabel.append(consent);
+   const submit=el('button','Quarantine file'),uploadId=crypto.randomUUID();
+   f.append(label,consentLabel,submit);
+   f.onsubmit=async e=>{e.preventDefault();submit.disabled=true;status();try{
+    const file=input.files[0];if(!file||file.size>65536)throw Error('Choose a fictional sample up to 64 KiB.');
+    const lower=file.name.toLowerCase(),mediaType=lower.endsWith('.pdf')?'application/pdf':lower.endsWith('.png')?'image/png':null;
+    if(!mediaType)throw Error('Choose a PDF or PNG sample.');
+    const base64=btoa(String.fromCharCode(...new Uint8Array(await file.arrayBuffer())));
+    await client.call(uploadPath,{method:'POST',body:{id:uploadId,filename:file.name,mediaType,base64,syntheticOnly:true}});await openMatter(client,id);
+   }catch(e){status(e.message)}finally{submit.disabled=false}};
+   content.append(f);
+  }
+  for(const u of data.uploads){const c=card(u.filename,u.state+' · '+u.byte_size+' bytes');
+   if(u.state==='quarantined'&&u.author_id===user.userId)c.append(form([['confirm','Withdraw this quarantined file','checkbox']],'Withdraw file',async(data)=>{await client.call(uploadPath+'/'+u.id+'/withdraw',{method:'POST',body:{...data,syntheticOnly:true}});await openMatter(client,id)}));
+   content.append(c);
+  }
+ }catch(e){content.append(el('p',e.message))}
  }}
  if(n===generation&&client===api)view.replaceChildren(content);
 }
