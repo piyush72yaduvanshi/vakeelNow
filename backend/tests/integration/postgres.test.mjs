@@ -7,6 +7,7 @@ import {dispatchNotification,verifyNotificationRole} from '../../src/module/oper
 import {createSyntheticNotificationTransport} from '../../src/module/operations/notifications/synthetic-transport.mjs';
 import {spawnSync} from 'node:child_process';
 import pg from 'pg';
+import {scanOne,verifyScannerRole} from '../../src/module/operations/scanning/scan.repository.mjs';
 import {generateKeyPair,exportJWK,createLocalJWKSet,SignJWT} from 'jose';
 import {featureVector,vectorLiteral} from '../../src/module/tenant/documents/embedding.mjs';
 import {createStagingApp} from '../../src/app.mjs';
@@ -40,6 +41,7 @@ test('real PostgreSQL migration, limited role, JWT, RLS, retries, lifecycle and 
  await admin.query(readFileSync(new URL('../../migrations/0011_document_activity_lifecycle.sql',import.meta.url),'utf8'));
  await admin.query(readFileSync(new URL('../../migrations/0012_quarantined_uploads.sql',import.meta.url),'utf8'));
  await admin.query(readFileSync(new URL('../../migrations/0013_retention_notifications.sql',import.meta.url),'utf8'));
+ await admin.query(readFileSync(new URL('../../migrations/0014_scan_and_account_erasure.sql',import.meta.url),'utf8'));
  if(vectorRetrieval){await admin.query(readFileSync(new URL('../../vector_migrations/0001_pgvector.sql',import.meta.url),'utf8'));await admin.query(readFileSync(new URL('../../vector_migrations/0002_semantic.sql',import.meta.url),'utf8'));}
  await admin.query("CREATE ROLE vn_test_api LOGIN PASSWORD 'ephemeral-ci-only' NOSUPERUSER NOBYPASSRLS");
  await admin.query(`GRANT USAGE ON SCHEMA public TO vn_test_api;
@@ -51,7 +53,7 @@ test('real PostgreSQL migration, limited role, JWT, RLS, retries, lifecycle and 
  GRANT UPDATE(content,withdrawn_at) ON matter_documents TO vn_test_api;
  GRANT INSERT ON counsel_task_events TO vn_test_api;
  GRANT SELECT ON approved_documents,document_grants TO vn_test_api;
- GRANT SELECT(office_id,matter_id,id,author_id,filename,media_type,byte_size,sha256,state,created_at,expires_at,purged_at),INSERT ON matter_uploads TO vn_test_api;
+ GRANT SELECT(office_id,matter_id,id,author_id,filename,media_type,byte_size,sha256,state,created_at,expires_at,purged_at,scan_state,approved_at),INSERT ON matter_uploads TO vn_test_api;
  GRANT UPDATE(payload,state,purged_at) ON matter_uploads TO vn_test_api;
  GRANT SELECT,INSERT,UPDATE ON actor_rate_limits TO vn_test_api;
  GRANT INSERT ON request_events,outbox TO vn_test_api;
@@ -149,11 +151,46 @@ test('real PostgreSQL migration, limited role, JWT, RLS, retries, lifecycle and 
  assert.ok(!('payload' in uploadList.json().uploads[0])&&!('sha256' in uploadList.json().uploads[0]));
  await assert.rejects(pool.query('SELECT payload FROM matter_uploads'),e=>e.code==='42501');
  await assert.rejects(pool.query('SELECT public.expire_matter_uploads(10)'),e=>e.code==='42501');
+ // Scope-limited scanner and independent approval, default download denied.
+ const download=uploadsPath+'/'+uploadId+'/download';
+ assert.equal((await request('GET',download,'client')).statusCode,503);
+ await admin.query("CREATE ROLE vn_test_scanner LOGIN PASSWORD 'ephemeral-scan-only' NOSUPERUSER NOBYPASSRLS IN ROLE vn_upload_scanner");
+ await admin.query("CREATE ROLE vn_test_reviewer LOGIN PASSWORD 'ephemeral-review-only' NOSUPERUSER NOBYPASSRLS IN ROLE vn_upload_reviewer");
+ const scanUrl=new URL(url);scanUrl.username='vn_test_scanner';scanUrl.password='ephemeral-scan-only';
+ const scanPool=new pg.Pool({connectionString:scanUrl.href,max:2});
+ const reviewUrl=new URL(url);reviewUrl.username='vn_test_reviewer';reviewUrl.password='ephemeral-review-only';
+ const reviewPool=new pg.Pool({connectionString:reviewUrl.href,max:1});
+ try{
+  await verifyScannerRole(scanPool);
+  await assert.rejects(pool.query("UPDATE matter_uploads SET scan_state='clean'"),e=>e.code==='42501');
+  await assert.rejects(scanPool.query('UPDATE matter_uploads SET approved_at=now()'),e=>e.code==='42501');
+  await assert.rejects(reviewPool.query('SELECT payload FROM matter_uploads'),e=>e.code==='42501');
+  const approve=()=>reviewPool.query('SELECT public.approve_synthetic_upload($1,$2,$3) AS ok',[office,id,uploadId]);
+  assert.equal((await approve()).rows[0].ok,false);
+  await admin.query('GRANT EXECUTE ON FUNCTION public.read_approved_synthetic_upload(uuid,uuid,uuid) TO vn_test_api');
+  assert.equal((await request('GET',download,'client')).statusCode,404);
+  const results=await Promise.all([scanOne(scanPool,{async scan(bytes){assert.equal(bytes.toString('base64'),fileInput.base64);return 'clean'}}),scanOne(scanPool,{async scan(){return 'clean'}})]);
+  assert.equal(results.filter(v=>v==='clean').length,1);
+  assert.equal((await request('GET',download,'client')).statusCode,404);
+  assert.equal((await approve()).rows[0].ok,true);
+  const released=await request('GET',download,'advocate');assert.equal(released.statusCode,200);assert.equal(released.rawPayload.toString('base64'),fileInput.base64);
+  assert.equal(released.headers['content-type'],'application/octet-stream');assert.equal(released.headers['cache-control'],'no-store');
+  for(const role of ['peer','other','operator'])assert.equal((await request('GET',download,role)).statusCode,404);
+  const blockedId='00000000-0000-4000-8000-000000000503';
+  assert.equal((await request('POST',uploadsPath,'client',{...fileInput,id:blockedId})).statusCode,201);
+  assert.equal(await scanOne(scanPool,{async scan(){throw Error('unavailable')}}),'pending');
+  await admin.query("UPDATE matter_uploads SET scan_due=clock_timestamp() WHERE id=$1",[blockedId]);
+  assert.equal(await scanOne(scanPool,{async scan(){return 'blocked'}}),'blocked');
+  assert.equal((await reviewPool.query('SELECT public.approve_synthetic_upload($1,$2,$3) AS ok',[office,id,blockedId])).rows[0].ok,false);
+  assert.equal((await request('GET',uploadsPath+'/'+blockedId+'/download','client')).statusCode,404);
+  assert.equal((await request('POST',uploadsPath+'/'+blockedId+'/withdraw','client',{confirm:true,syntheticOnly:true})).statusCode,200);
+ }finally{await scanPool.end();await reviewPool.end()}
  const withdrawalPath=uploadsPath+'/'+uploadId+'/withdraw',uploadWithdrawal={confirm:true,syntheticOnly:true};
  assert.equal((await request('POST',withdrawalPath,'advocate',uploadWithdrawal)).statusCode,404);
  assert.equal((await request('POST',withdrawalPath,'client',uploadWithdrawal)).json().upload.state,'withdrawn');
  assert.equal((await request('POST',withdrawalPath,'client',uploadWithdrawal)).json().replayed,true);
  assert.equal((await admin.query('SELECT payload FROM matter_uploads WHERE id=$1',[uploadId])).rows[0].payload,null);
+ assert.equal((await request('GET',download,'advocate')).statusCode,404);
  assert.equal((await request('POST',uploadsPath,'client',{...fileInput,id:expiryId})).statusCode,201);
  await admin.query("UPDATE matter_uploads SET expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",[expiryId]);
  await admin.query("CREATE ROLE vn_test_retention LOGIN PASSWORD 'ephemeral-retention-only' NOSUPERUSER NOBYPASSRLS IN ROLE vn_upload_retention");
@@ -463,6 +500,24 @@ test('real PostgreSQL migration, limited role, JWT, RLS, retries, lifecycle and 
  assert.equal((await request('GET','/v1/me','other')).statusCode,200);
  assert.equal((await admin.query('SELECT count(*)::int n FROM membership_access_events WHERE user_id=$1',[ids.peer])).rows[0].n,1);
  await assert.rejects(pool.query('SELECT * FROM membership_access_events'),e=>e.code==='42501');
+ // Account erasure is isolated, atomic, and refuses active or shared accounts.
+ await admin.query("CREATE ROLE vn_test_eraser LOGIN PASSWORD 'ephemeral-erase-only' NOSUPERUSER NOBYPASSRLS IN ROLE vn_account_eraser");
+ const eraseUrl=new URL(url);eraseUrl.username='vn_test_eraser';eraseUrl.password='ephemeral-erase-only';
+ const eraser=new pg.Pool({connectionString:eraseUrl.href,max:1});
+ try{
+  const erase=async user=>(await eraser.query('SELECT public.erase_inactive_synthetic_account($1) AS status',[user])).rows[0].status;
+  await assert.rejects(pool.query('SELECT public.erase_inactive_synthetic_account($1)',[ids.peer]),e=>e.code==='42501');
+  await assert.rejects(eraser.query('DELETE FROM app_users'),e=>e.code==='42501');
+  assert.equal(await erase(ids.client),'denied');assert.equal(await erase(ids.operator),'denied');
+  const disposable='00000000-0000-4000-8000-000000000999';
+  await admin.query('INSERT INTO app_users(id,issuer,subject) VALUES($1,$2,$3)',[disposable,issuer,'ephemeral-erasure']);
+  await admin.query("INSERT INTO memberships(office_id,user_id,role,active) VALUES($1,$2,'client',false)",[office,disposable]);
+  assert.equal(await erase(disposable),'erased');assert.equal(await erase(disposable),'not_found');
+  assert.equal((await admin.query('SELECT count(*)::int n FROM app_users WHERE id=$1',[disposable])).rows[0].n,0);
+  await admin.query('UPDATE memberships SET active=false WHERE user_id=$1',[ids.client]);
+  assert.equal(await erase(ids.client),'retained_shared_records');
+  assert.equal((await admin.query('SELECT count(*)::int n FROM app_users WHERE id=$1',[ids.client])).rows[0].n,1);
+ }finally{await eraser.end()}
  await admin.query('UPDATE memberships SET active=false WHERE user_id=$1',[ids.client]);
  assert.equal((await request('GET','/v1/requests')).statusCode,403);
 });

@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 import {requireCondition,UUID,pageLimit,decodeCursor,encodeCursor} from '../requests/requests.domain.mjs';
 import {consumeActorBudget} from '../../../middleware/actor-rate-limit.mjs';
-const fields='id,matter_id,author_id,filename,media_type,byte_size,state,created_at,expires_at,purged_at';
+const fields='id,matter_id,author_id,filename,media_type,byte_size,state,created_at,expires_at,purged_at,scan_state,approved_at';
 const idSchema={type:'string',pattern:UUID.source.replaceAll('a-f','a-fA-F')};
 const root='/v1/requests/:id/uploads';
 const schema=(properties,required)=>({type:'object',additionalProperties:false,properties,required});
@@ -35,6 +35,17 @@ export function registerUploadRoutes(app,repo,authenticate){
    const rows=(await db.query('SELECT '+fields+' FROM matter_uploads WHERE '+where+' ORDER BY created_at DESC,id DESC LIMIT $'+args.length,args)).rows;
    const uploads=rows.slice(0,limit);return {uploads,nextCursor:rows.length>limit?encodeCursor(uploads.at(-1)):null};
   });
+ });
+ app.get(root+'/:uploadId/download',{preHandler:authenticate},async(req,reply)=>{
+  requireCondition(UUID.test(req.params.uploadId),400,'INVALID_ID','Invalid upload reference.');
+  const file=await access(req,async db=>{
+   const capability=(await db.query("SELECT coalesce(has_function_privilege(current_user,to_regprocedure('public.read_approved_synthetic_upload(uuid,uuid,uuid)'),'EXECUTE'),false) enabled")).rows[0];
+   requireCondition(capability.enabled,503,'DOWNLOAD_DISABLED','Fictional download is disabled.');
+   const row=(await db.query('SELECT * FROM public.read_approved_synthetic_upload($1,$2,$3)',[req.officeId,req.params.id,req.params.uploadId])).rows[0];
+   requireCondition(row,404,'NOT_FOUND','Approved file not available.');return row;
+  });
+  const filename=/^[A-Za-z0-9][A-Za-z0-9 _.-]{0,99}$/.test(file.filename)&&!file.filename.includes('..')?file.filename:'fictional-download.bin';
+  return reply.header('Cache-Control','no-store').header('X-Content-Type-Options','nosniff').header('Content-Disposition','attachment; filename="'+filename+'"').type('application/octet-stream').send(file.payload);
  });
  app.post(root,{bodyLimit:96*1024,preHandler:authenticate,schema:{body:schema({id:idSchema,filename:{type:'string',maxLength:100},mediaType:{enum:['application/pdf','image/png']},base64:{type:'string',maxLength:87384},syntheticOnly:{const:true}},['id','filename','mediaType','base64','syntheticOnly'])}},async(req,reply)=>{
   const x=validateUpload(req.body);

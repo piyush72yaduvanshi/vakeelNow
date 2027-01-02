@@ -77,3 +77,6 @@ Previous CI 53247573370 succeeded. Migration 0012 implements fictional 64 KiB PD
 
 ## 2 Jan 2027 retention and delivery readiness
 Migration 0013 implements bounded fictional metadata row purge and separate synthetic notification jobs/dispatcher with loopback-only acknowledgments, retry and dead state. 44 regression/API tests and 1 actual PG integration suite passed. No external email/SMS/push delivery, real account deletion, physical/backup erasure or scanner verdict. New CI pending.
+
+## 2 Jan 2027 scan, privacy and provider sandbox cycle
+Migration 0014 adds fail-closed ClamAV protocol integration and separately approved optional fictional download, restricted eligible local account erasure, local encrypted bundle expiry and independent sandbox provider probes. Default release remains disabled; no live scanner, vendor deliveries, real identity/backup erasure or production clearance. New CI required.

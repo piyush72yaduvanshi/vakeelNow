@@ -59,10 +59,12 @@ app.get('/health/ready',async(_,reply)=>{
       AND has_table_privilege(current_user,to_regclass('public.activity_read_receipts'),'INSERT')
       AND NOT has_table_privilege(current_user,to_regclass('public.activity_read_receipts'),'UPDATE,DELETE,TRUNCATE')
       AND has_column_privilege(current_user,to_regclass('public.matter_uploads'),'filename','SELECT')
+      AND has_column_privilege(current_user,to_regclass('public.matter_uploads'),'scan_state','SELECT')
+      AND has_column_privilege(current_user,to_regclass('public.matter_uploads'),'approved_at','SELECT')
       AND NOT has_column_privilege(current_user,to_regclass('public.matter_uploads'),'payload','SELECT')
       AND has_column_privilege(current_user,to_regclass('public.matter_uploads'),'payload','UPDATE')
       AND NOT has_table_privilege(current_user,to_regclass('public.matter_uploads'),'UPDATE,DELETE,TRUNCATE')
-      AND NOT EXISTS(SELECT 1 FROM unnest(ARRAY['office_id','matter_id','id','author_id','filename','media_type','byte_size','sha256','created_at','expires_at','synthetic_only']) AS a(col) WHERE has_column_privilege(current_user,to_regclass('public.matter_uploads'),a.col,'UPDATE'))
+      AND NOT EXISTS(SELECT 1 FROM unnest(ARRAY['office_id','matter_id','id','author_id','filename','media_type','byte_size','sha256','created_at','expires_at','synthetic_only','scan_state','scan_attempts','scan_due','scanned_at','approved_at']) AS a(col) WHERE has_column_privilege(current_user,to_regclass('public.matter_uploads'),a.col,'UPDATE'))
       AND NOT coalesce(has_function_privilege(current_user,to_regprocedure('public.expire_matter_uploads(integer)'),'EXECUTE'),false)
       AND to_regprocedure('public.purge_withdrawn_synthetic_artifacts(integer)') IS NOT NULL
       AND NOT coalesce(has_function_privilege(current_user,to_regprocedure('public.purge_withdrawn_synthetic_artifacts(integer)'),'EXECUTE'),false)
