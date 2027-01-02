@@ -20,7 +20,7 @@ This is the new Fastify/PostgreSQL implementation, separate from the tested SQLi
 ## Local staging setup (requires external dependencies)
 Run the commands in this directory (backend/).
 
-1. Use a dedicated staging PostgreSQL instance and separate migration/application roles; apply migrations/0001_core.sql through migrations/0012_quarantined_uploads.sql in order (0005–0006 and 0012 need role-creation privileges) with the migration role. Grant the non-owner application role only required table operations; do not grant superuser or BYPASSRLS. Configure TLS and ensure privileges are reviewed before staging.
+1. Use a dedicated staging PostgreSQL instance and separate migration/application roles; apply migrations/0001_core.sql through migrations/0013_retention_notifications.sql in order (0005–0006 and 0012–0013 need role-creation privileges) with the migration role. Grant the non-owner application role only required table operations; do not grant superuser or BYPASSRLS. Configure TLS and ensure privileges are reviewed before staging.
 2. Provision fictional office, OIDC identity and membership records through a controlled admin process. No public registration or actual legal records are included.
 3. Install dependencies (Node 24+): npm ci. Lockfile is committed. Real PostgreSQL 16.16 and signed-local-JWT integration passed; an external OIDC provider remains unverified. See tests/integration/postgres.test.mjs for disposable role grants.
 4. Copy .env.example into a private local .env, fill valid staging values, and run node --env-file=.env src/server.mjs.
@@ -87,8 +87,20 @@ POST /v1/account/suspend requires {confirm:true,syntheticOnly:true} and an authe
 
 ## Quarantined fictional sample uploads and expiry (migration 0012)
 
-Private staging only: POST /v1/requests/:id/uploads accepts a UUID, filename, mediaType (application/pdf or image/png), canonical base64 and syntheticOnly:true. Maximum 64 KiB decoded, signature/extension match, 20 lifetime samples per assigned matter, shared actor rate budget and exact retry. GET lists metadata. Author POST /v1/requests/:id/uploads/:uploadId/withdraw with confirm:true,syntheticOnly:true clears active bytes; no download, preview, scanning verdict, release or AI ingestion. Magic-byte checks are not malware scanning. No real legal files are allowed.
+Private staging only: POST /v1/requests/:id/uploads accepts a UUID, filename, mediaType (application/pdf or image/png), canonical base64 and syntheticOnly:true. Maximum 64 KiB decoded, signature/extension match, 20 retained sample records per assigned matter, shared actor rate budget and exact retry. GET lists metadata. Author POST /v1/requests/:id/uploads/:uploadId/withdraw with confirm:true,syntheticOnly:true clears active bytes; no download, preview, scanning verdict, release or AI ingestion. Magic-byte checks are not malware scanning. No real legal files are allowed.
 
 API grants: SELECT(office_id,matter_id,id,author_id,filename,media_type,byte_size,sha256,state,created_at,expires_at,purged_at), INSERT on matter_uploads; UPDATE(payload,state,purged_at) only. Never grant payload SELECT, table UPDATE/DELETE/TRUNCATE, or expiry function EXECUTE to API role.
 
 Each sample expires after 24 hours. An authorized separate login inheriting only vn_upload_retention can run `SYNTHETIC_ONLY=true APPROVE_SYNTHETIC_RETENTION=true node backend/scripts/expire-synthetic-uploads.mjs` from repo root; provide RETENTION_DATABASE_URL_FILE securely, not in git/chat. Schedule on private infrastructure; one bounded batch of 100 per invocation. The operation clears live bytes and preserves audit metadata; older backups/MVCC history may retain bytes. This is not permanent erasure or an independently validated legal retention schedule.
+
+## Synthetic artifact row purge and notification testing (migration 0013)
+
+The restricted retention maintenance command now also deletes already-content-free fictional upload/document metadata after a seven-day grace period, up to 100 of each per invocation. It never deletes active files, matters, accounts or backups. The deletion is logical PostgreSQL row deletion, not physical media erasure; previous backups, WAL/MVCC, replicas and retention obligations require an independent approved policy. No real data is permitted. Reuse of purged document IDs becomes possible after this retention window.
+
+The internal receipt transaction now enqueues three synthetic channel jobs per newly delivered matter event, one for each of email/SMS/push. Only event ID/type/version and channel are included; no contacts, office or request identifiers, case text or payload bytes. Existing historical receipts are not backfilled. Each job has retry, delivered and dead states, up to five attempts. The stable event-ID/channel key supports at-least-once idempotent delivery. The separate vn_notification_dispatcher role can read only these jobs and update delivery state, with no underlying data access. Neither API nor previous worker/broker logins should inherit it.
+
+Run a disposable test receiver on a private loopback host (not a provider):
+```sh
+SYNTHETIC_ONLY=true APPROVE_SYNTHETIC_NOTIFICATION_DELIVERY=true node backend/scripts/synthetic-notification-sink.mjs
+```
+Configure an isolated notification login inheriting only vn_notification_dispatcher and provide NOTIFICATION_DATABASE_URL_FILE via the authorized staging secret manager. With the same two explicitly true synthetic flags and SYNTHETIC_NOTIFICATION_SINK_URL=http://127.0.0.1:18091/deliver, run `node backend/scripts/dispatch-synthetic-notifications.mjs`. Each invocation attempts up to 30 jobs; the test sink does in-memory deduplication and exact acknowledgment. No real SMTP, SMS carrier or device push provider is connected. No recipients, addresses, device tokens or third-party calls are accepted. Do not run this against an actual service; the real provider adapter, durable destination consent, preference/revocation, message redaction, provider account and delivery verification remain launch gates.

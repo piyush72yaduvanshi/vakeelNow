@@ -74,3 +74,6 @@ Baseline CI 52898610083 passed all six jobs. Migration 0011 adds fictional plain
 
 ## 2 Jan 2027 quarantined uploads cycle
 Previous CI 53247573370 succeeded. Migration 0012 implements fictional 64 KiB PDF/PNG sample quarantine and isolated bounded expiry; 50 local suite/test results passed (43 regression, 1 actual PG integration, 6 browser with mock APIs). Fresh CI required. No scanner/release, real file processing or permanent erasure; external launch gates unchanged.
+
+## 2 Jan 2027 retention and delivery readiness
+Migration 0013 implements bounded fictional metadata row purge and separate synthetic notification jobs/dispatcher with loopback-only acknowledgments, retry and dead state. 44 regression/API tests and 1 actual PG integration suite passed. No external email/SMS/push delivery, real account deletion, physical/backup erasure or scanner verdict. New CI pending.

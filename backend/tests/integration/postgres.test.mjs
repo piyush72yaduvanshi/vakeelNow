@@ -2,6 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {createServer} from 'node:http';
+import {dispatchNotification,verifyNotificationRole} from '../../src/module/operations/notifications/notification.repository.mjs';
+import {createSyntheticNotificationTransport} from '../../src/module/operations/notifications/synthetic-transport.mjs';
 import {spawnSync} from 'node:child_process';
 import pg from 'pg';
 import {generateKeyPair,exportJWK,createLocalJWKSet,SignJWT} from 'jose';
@@ -36,6 +39,7 @@ test('real PostgreSQL migration, limited role, JWT, RLS, retries, lifecycle and 
  await admin.query(readFileSync(new URL('../../migrations/0010_account_access.sql',import.meta.url),'utf8'));
  await admin.query(readFileSync(new URL('../../migrations/0011_document_activity_lifecycle.sql',import.meta.url),'utf8'));
  await admin.query(readFileSync(new URL('../../migrations/0012_quarantined_uploads.sql',import.meta.url),'utf8'));
+ await admin.query(readFileSync(new URL('../../migrations/0013_retention_notifications.sql',import.meta.url),'utf8'));
  if(vectorRetrieval){await admin.query(readFileSync(new URL('../../vector_migrations/0001_pgvector.sql',import.meta.url),'utf8'));await admin.query(readFileSync(new URL('../../vector_migrations/0002_semantic.sql',import.meta.url),'utf8'));}
  await admin.query("CREATE ROLE vn_test_api LOGIN PASSWORD 'ephemeral-ci-only' NOSUPERUSER NOBYPASSRLS");
  await admin.query(`GRANT USAGE ON SCHEMA public TO vn_test_api;
@@ -331,6 +335,20 @@ test('real PostgreSQL migration, limited role, JWT, RLS, retries, lifecycle and 
  }finally{await receiptScope.query('ROLLBACK');receiptScope.release()}
  assert.equal((await admin.query('SELECT content FROM matter_documents WHERE id=$1',[matterDocId])).rows[0].content,null);
  await assert.rejects(pool.query("UPDATE matter_documents SET title='changed'"),e=>e.code==='42501');
+ await assert.rejects(pool.query('SELECT * FROM public.purge_withdrawn_synthetic_artifacts(10)'),e=>e.code==='42501');
+ // Unexpired/grace-period metadata is retained. Only aged, content-free rows may be deleted.
+ await admin.query("UPDATE matter_uploads SET purged_at=clock_timestamp()-interval '8 days' WHERE id=$1",[uploadId]);
+ await admin.query("UPDATE matter_documents SET withdrawn_at=clock_timestamp()-interval '8 days' WHERE id=$1",[matterDocId]);
+ const purgeUrl=new URL(url);purgeUrl.username='vn_test_retention';purgeUrl.password='ephemeral-retention-only';
+ const purgePool=new pg.Pool({connectionString:purgeUrl.href,max:2});
+ try{
+  await assert.rejects(purgePool.query('DELETE FROM matter_uploads'),e=>e.code==='42501');
+  const result=await Promise.all([purgePool.query('SELECT * FROM public.purge_withdrawn_synthetic_artifacts(10)'),purgePool.query('SELECT * FROM public.purge_withdrawn_synthetic_artifacts(10)')]);
+  assert.equal(result.reduce((n,r)=>n+r.rows[0].uploads,0),1);
+  assert.equal(result.reduce((n,r)=>n+r.rows[0].documents,0),1);
+  assert.equal((await admin.query('SELECT count(*)::int n FROM matter_uploads WHERE id=$1',[expiryId])).rows[0].n,1);
+ }finally{await purgePool.end()}
+
 
 
 
@@ -405,6 +423,39 @@ test('real PostgreSQL migration, limited role, JWT, RLS, retries, lifecycle and 
  }
  assert.equal((await request('POST','/v1/account/suspend','advocate',suspendPayload)).statusCode,409);
  assert.equal((await request('POST','/v1/account/suspend','other',suspendPayload,{'x-office-id':office})).statusCode,403);
+ // Real loopback network delivery to a synthetic receiver; no external provider or personal destination.
+ await admin.query("CREATE ROLE vn_test_notify LOGIN PASSWORD 'ephemeral-notify-only' NOSUPERUSER NOBYPASSRLS IN ROLE vn_notification_dispatcher");
+ const notifyUrl=new URL(url);notifyUrl.username='vn_test_notify';notifyUrl.password='ephemeral-notify-only';
+ const notifyPool=new pg.Pool({connectionString:notifyUrl.href,max:2});
+ const received=new Map();let failFirst=true;
+ const sink=createServer(async(req,res)=>{
+  let raw='';for await(const chunk of req)raw+=chunk;
+  const data=JSON.parse(raw),key=req.headers['idempotency-key'];
+  assert.equal(data.syntheticOnly,true);assert.deepEqual(Object.keys(data).sort(),['channel','eventId','eventType','syntheticOnly','version']);
+  received.set(key,data.channel);if(failFirst){failFirst=false;res.writeHead(503);res.end();return;}res.writeHead(204,{'X-Synthetic-Ack':key});res.end();
+ });
+ await new Promise(resolve=>sink.listen(0,'127.0.0.1',resolve));
+ try{
+  await verifyNotificationRole(notifyPool);
+  await assert.rejects(notifyPool.query('SELECT payload FROM matter_uploads'),e=>e.code==='42501');
+  await assert.rejects(pool.query('SELECT * FROM synthetic_notification_jobs'),e=>e.code==='42501');
+  const total=(await admin.query('SELECT count(*)::int n FROM synthetic_notification_jobs')).rows[0].n;
+  assert.ok(total>=12);
+  const transport=createSyntheticNotificationTransport('http://127.0.0.1:'+sink.address().port+'/deliver');
+  assert.equal(await dispatchNotification(notifyPool,transport),'retry');
+  await admin.query("UPDATE synthetic_notification_jobs SET next_attempt_at=clock_timestamp() WHERE state='retry'");
+  for(let i=0;i<total;i++)assert.equal(await dispatchNotification(notifyPool,transport),'delivered');
+  assert.equal(await dispatchNotification(notifyPool,transport),null);
+  assert.equal(received.size,total);assert.deepEqual(new Set(received.values()),new Set(['email','sms','push']));
+  assert.equal((await admin.query("SELECT count(*)::int n FROM synthetic_notification_jobs WHERE state='delivered'")).rows[0].n,total);
+  // Simulate a job already at its retry ceiling and verify terminal failure.
+  await admin.query("UPDATE synthetic_notification_jobs SET state='retry',attempts=4,delivered_at=NULL,next_attempt_at=clock_timestamp() WHERE (event_id,channel)=(SELECT event_id,channel FROM synthetic_notification_jobs LIMIT 1)");
+  assert.equal(await dispatchNotification(notifyPool,{async send(){throw Error('synthetic failure')}}),'dead');
+  assert.equal(await dispatchNotification(notifyPool,transport),null);
+  const script=spawnSync(process.execPath,['backend/scripts/dispatch-synthetic-notifications.mjs'],{env:{...process.env,SYNTHETIC_ONLY:'true',APPROVE_SYNTHETIC_NOTIFICATION_DELIVERY:'true',SYNTHETIC_NOTIFICATION_SINK_URL:'http://127.0.0.1:'+sink.address().port+'/deliver',NOTIFICATION_DATABASE_URL:notifyUrl.href},encoding:'utf8'});
+  assert.equal(script.status,0,script.stderr);assert.match(script.stdout,/"delivered":0/);
+
+ }finally{await notifyPool.end();await new Promise(resolve=>sink.close(resolve))}
  const suspension=await Promise.all(Array.from({length:4},()=>request('POST','/v1/account/suspend','peer',suspendPayload)));
  assert.ok(suspension.every(r=>r.statusCode===200),JSON.stringify(suspension.map(r=>r.json())));
  assert.equal(suspension.filter(r=>!r.json().replayed).length,1);
