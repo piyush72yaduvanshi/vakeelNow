@@ -69,6 +69,7 @@ class _StagingWorkspaceState extends State<StagingWorkspace> {
         if(role=='client'&&['submitted','proposed'].contains(state))actions['cancelled']='Cancel matter';
         if(role=='advocate'&&state=='confirmed'&&matter['advocate_id']==identity?['userId'])actions['completed']='Complete';
         if(matter['advocate_id']!=null){
+          actions['matterDocuments']='Fictional matter documents';
           try{final messages=await client.call('/v1/requests/${matter['id']}/messages');
             text+='\n\nMessages:\n'+(messages['messages'] as List<dynamic>).map((m)=>'${m['body']}').join('\n');
             if(['proposed','confirmed'].contains(state))actions['message']='Send fictional message';
@@ -81,7 +82,9 @@ class _StagingWorkspaceState extends State<StagingWorkspace> {
         actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Close')),
           for(final e in actions.entries)TextButton(onPressed:()=>Navigator.pop(ctx,e.key),child:Text(e.value))]));
       if(!mounted||api!=client||chosen==null||matter==null)return;
-      if(chosen=='message'){
+      if(chosen=='matterDocuments'){
+        await matterDocuments(client,matter);
+      }else if(chosen=='message'){
         final data=await fields('Send fictional message',{'body':'Fictional text'});
         if(data!=null&&mounted&&api==client)await mutate('/v1/requests/${matter['id']}/messages',{...data,'id':newId(),'syntheticOnly':true});
       }else{
@@ -95,6 +98,38 @@ class _StagingWorkspaceState extends State<StagingWorkspace> {
       }
     }catch(e){if(mounted&&api==client)setState(()=>error='Details unavailable.');}
     finally{if(mounted&&api==client)setState(()=>busy=false);}
+  }
+  Future<void> matterDocuments(StagingApi client,Map<String,dynamic> matter) async {
+    final path='/v1/requests/${matter['id']}/documents';
+    final values=await client.call(path);
+    final documents=(values['documents'] as List<dynamic>).whereType<Map<String,dynamic>>().toList();
+    if(!mounted||api!=client)return;
+    final chosen=await showDialog<String>(context:context,builder:(ctx)=>SimpleDialog(
+      title:const Text('Fictional matter documents'),children:[
+        if(['proposed','confirmed'].contains(matter['status']))SimpleDialogOption(onPressed:()=>Navigator.pop(ctx,'new'),child:const Text('Add fictional text document')),
+        for(final d in documents)SimpleDialogOption(onPressed:d['withdrawn_at']==null?()=>Navigator.pop(ctx,'${d['id']}'):null,child:Text('${d['title']}${d['withdrawn_at']!=null?' (Withdrawn)':''}')),
+        SimpleDialogOption(onPressed:()=>Navigator.pop(ctx),child:const Text('Close'))
+      ]));
+    if(chosen==null||!mounted||api!=client)return;
+    if(chosen=='new'){
+      final data=await fields('Add fictional plain text document',{'title':'Document title','content':'Fictional text only'});
+      if(data!=null&&mounted&&api==client)await mutate(path,{...data,'id':newId(),'syntheticOnly':true});
+      return;
+    }
+    final doc=(await client.call('$path/$chosen'))['document'] as Map<String,dynamic>;
+    if(!mounted||api!=client)return;
+    final withdraw=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:Text('${doc['title']}'),content:SingleChildScrollView(child:Text('${doc['content']}')),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Close')),
+        if(doc['author_id']==identity?['userId'])TextButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Withdraw and remove text'))]));
+    if(withdraw==true&&mounted&&api==client){
+      final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Withdraw fictional document?'),content:const Text('The text will be removed from the active database. Audit metadata and older backups may remain.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Confirm withdrawal'))]));
+      if(confirmed==true&&mounted&&api==client)await mutate('$path/$chosen/withdraw',{'confirm':true,'syntheticOnly':true});
+    }
+  }
+  Future<void> markActivity(Map<String,dynamic> item) async {
+    if(item['read_at']!=null)return;
+    await mutate('/v1/activity/read',{'kind':item['kind'],'referenceId':item['reference_id'],'version':item['version']});
   }
   String newId(){
     final random=Random.secure(), bytes=List<int>.generate(16,(_)=>random.nextInt(256));
@@ -183,8 +218,8 @@ class _StagingWorkspaceState extends State<StagingWorkspace> {
           if(!busy&&items.isEmpty&&tab!='assistant')const Text('No items.'),
           ...items.whereType<Map<String,dynamic>>().map((item)=>Card(child:ListTile(
             title:Text('${item['title']??item['service']??item['category']??item['event']??''}'),
-            subtitle:Text('${item['body']??item['status']??item['created_at']??''}'),
-            onTap:busy?null:tab=='workboard'?()=>moveTask(item):tab=='support'&&caps['resolveSupport']==true&&item['status']=='open'?()=>resolveTicket(item):['documents','requests'].contains(tab)?()=>detail(item):null)))
+            subtitle:Text(tab=='activity'?'${item['created_at']??''} · ${item['read_at']==null?'Unread — tap to mark read':'Read'}':'${item['body']??item['status']??item['created_at']??''}'),
+            onTap:busy?null:tab=='activity'?()=>markActivity(item):tab=='workboard'?()=>moveTask(item):tab=='support'&&caps['resolveSupport']==true&&item['status']=='open'?()=>resolveTicket(item):['documents','requests'].contains(tab)?()=>detail(item):null)))
         ],
         if(busy)const LinearProgressIndicator(),
         if(error.isNotEmpty)Text(error,style:TextStyle(color:Theme.of(context).colorScheme.error))

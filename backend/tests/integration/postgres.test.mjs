@@ -33,6 +33,7 @@ test('real PostgreSQL migration, limited role, JWT, RLS, retries, lifecycle and 
  await admin.query(readFileSync(new URL('../../migrations/0008_support.sql',import.meta.url),'utf8'));
  await admin.query(readFileSync(new URL('../../migrations/0009_activity.sql',import.meta.url),'utf8'));
  await admin.query(readFileSync(new URL('../../migrations/0010_account_access.sql',import.meta.url),'utf8'));
+ await admin.query(readFileSync(new URL('../../migrations/0011_document_activity_lifecycle.sql',import.meta.url),'utf8'));
  if(vectorRetrieval){await admin.query(readFileSync(new URL('../../vector_migrations/0001_pgvector.sql',import.meta.url),'utf8'));await admin.query(readFileSync(new URL('../../vector_migrations/0002_semantic.sql',import.meta.url),'utf8'));}
  await admin.query("CREATE ROLE vn_test_api LOGIN PASSWORD 'ephemeral-ci-only' NOSUPERUSER NOBYPASSRLS");
  await admin.query(`GRANT USAGE ON SCHEMA public TO vn_test_api;
@@ -40,7 +41,8 @@ test('real PostgreSQL migration, limited role, JWT, RLS, retries, lifecycle and 
  GRANT EXECUTE ON FUNCTION public.suspend_own_membership(text,text,uuid) TO vn_test_api;
  GRANT SELECT,INSERT,UPDATE ON assistance_requests,request_idempotency TO vn_test_api;
  GRANT SELECT,INSERT,UPDATE ON counsel_tasks TO vn_test_api;
- GRANT SELECT,INSERT ON matter_messages,support_tickets,support_resolutions TO vn_test_api;
+ GRANT SELECT,INSERT ON matter_messages,support_tickets,support_resolutions,matter_documents,activity_read_receipts TO vn_test_api;
+ GRANT UPDATE(content,withdrawn_at) ON matter_documents TO vn_test_api;
  GRANT INSERT ON counsel_task_events TO vn_test_api;
  GRANT SELECT ON approved_documents,document_grants TO vn_test_api;
  GRANT SELECT,INSERT,UPDATE ON actor_rate_limits TO vn_test_api;
@@ -126,6 +128,17 @@ test('real PostgreSQL migration, limited role, JWT, RLS, retries, lifecycle and 
  const transitions=await Promise.all([transition('advocate',propose),transition('advocate',propose)]);
  assert.deepEqual(transitions.map(r=>r.statusCode).sort(),[200,409]);
  assert.equal((await transition('client',{status:'confirmed',version:2,accepted:true})).statusCode,200);
+ const matterDocs='/v1/requests/'+id+'/documents',matterDocId='00000000-0000-4000-8000-000000000401';
+ const docInput={id:matterDocId,title:'Fictional checklist',content:'Fictional plain text only.',syntheticOnly:true};
+ const uploaded=await Promise.all(Array.from({length:6},()=>request('POST',matterDocs,'client',docInput)));
+ assert.deepEqual(uploaded.map(r=>r.statusCode).sort(),[200,200,200,200,200,201],JSON.stringify(uploaded.map(r=>r.json())));
+ assert.equal((await request('POST',matterDocs,'client',{...docInput,content:'Different fictional text'})).statusCode,409);
+ assert.equal((await request('POST',matterDocs,'client',{...docInput,content:'é'.repeat(4097)})).statusCode,400);
+ assert.equal((await request('POST',matterDocs,'client',{...docInput,syntheticOnly:false})).statusCode,400);
+ assert.equal((await request('GET',matterDocs+'/'+matterDocId,'advocate')).json().document.content,docInput.content);
+ assert.ok(!('content' in (await request('GET',matterDocs,'client')).json().documents[0]));
+ for(const role of ['peer','other','operator','pending'])assert.equal((await request('GET',matterDocs,role)).statusCode,404);
+
  const sent=await Promise.all(Array.from({length:8},()=>request('POST',messagePath,'client',message)));
  assert.deepEqual(sent.map(r=>r.statusCode).sort(),[200,200,200,200,200,200,200,201],JSON.stringify(sent.map(r=>r.json())));
  assert.equal((await request('POST',messagePath,'advocate',message)).statusCode,409);
@@ -256,6 +269,32 @@ test('real PostgreSQL migration, limited role, JWT, RLS, retries, lifecycle and 
  assert.equal((await activity('other')).json().activity.length,0);
  assert.equal((await activity('pending')).json().activity.length,0);
  assert.ok(clientActivity.json().activity.every(e=>!('actor_id' in e)&&!('body' in e)));
+ const event=clientActivity.json().activity.find(a=>a.kind==='matter');
+ const receipt={kind:event.kind,referenceId:event.reference_id,version:event.version};
+ assert.equal((await request('POST','/v1/activity/read','peer',receipt)).statusCode,404);
+ const marked=await Promise.all(Array.from({length:6},()=>request('POST','/v1/activity/read','client',receipt)));
+ assert.ok(marked.every(r=>r.statusCode===200),JSON.stringify(marked.map(r=>r.json())));
+ assert.equal(marked.filter(r=>!r.json().replayed).length,1);
+ assert.ok((await activity('client')).json().activity.find(a=>a.kind===event.kind&&a.version===event.version).read_at);
+ assert.equal((await activity('advocate')).json().activity.find(a=>a.kind===event.kind&&a.version===event.version).read_at,null);
+ assert.equal((await pool.query('SELECT count(*)::int n FROM activity_read_receipts')).rows[0].n,0);
+ const withdrawPath=matterDocs+'/'+matterDocId+'/withdraw',withdrawal={confirm:true,syntheticOnly:true};
+ assert.equal((await request('POST',withdrawPath,'advocate',withdrawal)).statusCode,404);
+ const withdrawn=await Promise.all(Array.from({length:4},()=>request('POST',withdrawPath,'client',withdrawal)));
+ assert.ok(withdrawn.every(r=>r.statusCode===200),JSON.stringify(withdrawn.map(r=>r.json())));
+ assert.equal(withdrawn.filter(r=>!r.json().replayed).length,1);
+ assert.equal((await request('GET',matterDocs+'/'+matterDocId,'advocate')).statusCode,404);
+ assert.equal((await request('POST',matterDocs,'client',docInput)).statusCode,409);
+ assert.equal((await request('POST',matterDocs,'client',{...docInput,id:'00000000-0000-4000-8000-000000000402'})).statusCode,409);
+ const receiptScope=await pool.connect();
+ try{
+  await receiptScope.query('BEGIN');
+  await receiptScope.query("SELECT set_config('vakeelnow.office_id',$1,true),set_config('vakeelnow.actor_id',$2,true),set_config('vakeelnow.actor_role','client',true),set_config('vakeelnow.document_access','allowed',true)",[office,ids.peer]);
+  await assert.rejects(receiptScope.query("INSERT INTO activity_read_receipts(office_id,actor_id,kind,reference_id,version) VALUES($1,$2,'matter',$3,$4)",[office,ids.peer,event.reference_id,event.version]),e=>e.code==='42501');
+ }finally{await receiptScope.query('ROLLBACK');receiptScope.release()}
+ assert.equal((await admin.query('SELECT content FROM matter_documents WHERE id=$1',[matterDocId])).rows[0].content,null);
+ await assert.rejects(pool.query("UPDATE matter_documents SET title='changed'"),e=>e.code==='42501');
+
 
 
  assert.equal((await admin.query('SELECT count(*)::int n FROM outbox')).rows[0].n,4);

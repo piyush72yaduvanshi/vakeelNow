@@ -68,3 +68,6 @@ Migration 0009 adds authorized activity and document listing. Private web consol
 
 ## 31 Dec access and workflow cycle
 Prior run 52892078907: checks, browser, Docker, Android and iOS jobs passed. PostgreSQL integration, backup and container readiness passed inside the failing PostgreSQL job, but private staging landing HTTP 500 failed the job. Internal rewrite fix and migration 0010 self-suspension added; new disposable PostgreSQL integration passed with concurrent suspension, blocked open matter, role denial, revoked access, tenant isolation and audit privilege checks. New CI required.
+
+## 2 Jan 2027 document and activity cycle
+Baseline CI 52898610083 passed all six jobs. Migration 0011 adds fictional plain-text matter document lifecycle and per-actor activity read state; 49 local suite/test results passed (42 regression, 1 actual PG integration, 6 mocked browser workflows). Fresh CI pending. Withdrawal clears active content, not backups or permanent legal deletion; no real uploads, external notification delivery, provider or launch certification.

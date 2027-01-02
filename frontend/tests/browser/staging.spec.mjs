@@ -75,3 +75,43 @@ test('staging advocate can review matter, move assigned task and suspend access 
  expect(suspended).toBe(true);
  expect(requests.filter(r=>r.path==='/v1/account/suspend')).toHaveLength(1);
 });
+
+test('staging client marks activity read and creates, reads and withdraws fictional text',async({page})=>{
+ const matter='00000000-0000-4000-8000-000000000021';
+ let read=false,document=null;
+ await page.route('**/staging/**',async r=>{
+  const path=new URL(r.request().url()).pathname;
+  const name=path==='/staging/'?'index.html':path.split('/').at(-1);
+  return r.fulfill({body:readFileSync(new URL('../../staging/'+name,import.meta.url)),contentType:name.endsWith('.js')?'text/javascript':name.endsWith('.css')?'text/css':'text/html'});
+ });
+ await page.route('**/v1/**',async r=>{
+  const path=new URL(r.request().url()).pathname,method=r.request().method(),body=method==='POST'?r.request().postDataJSON():null;
+  const docPath='/v1/requests/'+matter+'/documents';
+  const row={id:matter,service:'consultation',status:'confirmed',version:3,advocate_id:'fictional-advocate',summary:'Fictional summary.'};
+  let payload;
+  if(path==='/v1/me')payload={mode:'synthetic-staging',role:'client',userId:office,officeId:office,capabilities:{activity:true,requests:true}};
+  else if(path==='/v1/activity')payload={activity:[{kind:'matter',event:'confirmed',reference_id:matter,version:3,created_at:'2027-01-02',read_at:read?'2027-01-02':null}]};
+  else if(path==='/v1/activity/read'){expect(body).toEqual({kind:'matter',referenceId:matter,version:3});read=true;payload={read:true};}
+  else if(path==='/v1/requests')payload={requests:[row]};
+  else if(path==='/v1/requests/'+matter)payload={request:row};
+  else if(path==='/v1/requests/'+matter+'/messages')payload={messages:[]};
+  else if(path===docPath&&method==='POST'){expect(body.syntheticOnly).toBe(true);expect(body.content).toBe('Fictional checklist text.');document={...body,author_id:office,withdrawn_at:null};payload={document};}
+  else if(path===docPath)payload={documents:document?[document]:[]};
+  else if(document&&path===docPath+'/'+document.id)payload={document};
+  else if(document&&path===docPath+'/'+document.id+'/withdraw'){expect(body).toEqual({confirm:true,syntheticOnly:true});document={...document,content:null,withdrawn_at:'2027-01-02'};payload={document};}
+  else return r.fulfill({status:404});
+  return r.fulfill({json:payload});
+ });
+ await page.goto('/staging/');await page.getByLabel('Office ID').fill(office);await page.getByLabel('Staging access token').fill('fictional-token');await page.getByRole('button',{name:'Connect',exact:true}).click();
+ await page.getByRole('button',{name:'Mark as read'}).click();
+ await expect(page.getByText('Read',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Matters',exact:true}).click();await page.getByRole('button',{name:'Open matter'}).click();
+ await page.getByLabel('Document title').fill('Fictional checklist');await page.getByLabel('Fictional plain text',{exact:true}).fill('Fictional checklist text.');
+ await page.getByRole('button',{name:'Add fictional document'}).click();
+ await page.getByRole('button',{name:'Read document',exact:true}).click();
+ await expect(page.getByText('Fictional checklist text.',{exact:true})).toBeVisible();
+ await page.getByLabel('Withdraw this fictional document and remove its text').check();
+ await page.getByRole('button',{name:'Withdraw document',exact:true}).click();
+ await expect(page.getByText('Withdrawn · content removed')).toBeVisible();
+ await expect(page.getByText('Fictional checklist text.',{exact:true})).not.toBeVisible();
+});

@@ -2,7 +2,7 @@ import {ApiError} from '../module/tenant/requests/requests.domain.mjs';
 // DB clock, atomic increment, fixed minute window. No per-request rows or IP tracking.
 // Denied writes do not increment or expose counters belonging to other actors.
 export async function consumeActorBudget(db,actor,bucket,limit){
- if(!['assistant','documents','messages','support','activity'].includes(bucket)||!Number.isInteger(limit)||limit<1||limit>10000)throw Error('Invalid rate policy');
+ if(!['assistant','documents','messages','support','activity','matter_documents'].includes(bucket)||!Number.isInteger(limit)||limit<1||limit>10000)throw Error('Invalid rate policy');
  const result=await db.query(`INSERT INTO actor_rate_limits(office_id,actor_id,bucket,window_start,hits)
  VALUES($1,$2,$3,date_trunc('minute',statement_timestamp()),1)
  ON CONFLICT(office_id,actor_id,bucket) DO UPDATE SET
